@@ -5,3 +5,17 @@
   for = "/*"
   [headers.values]
     X-Frame-Options = "DENY"
+
+# The Firebase Cloud Function source lives in /functions so GitHub holds it,
+# but it's deployed to Google, not Netlify. Don't serve it as part of the site.
+[[redirects]]
+  from = "/functions/*"
+  to = "/"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/firebase.json"
+  to = "/"
+  status = 404
+  force = true
