@@ -1,4 +1,5 @@
 const { getDb } = require('./_lib/firebaseAdmin');
+const { getViewerUid } = require('./_lib/viewer');
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'GET') {
@@ -42,9 +43,16 @@ exports.handler = async (event) => {
         };
       });
 
+    // Lets the share page recognize the owner viewing their own list, so it
+    // can hide claim buttons. Only a true/false goes back, never the owner's ID.
+    const viewerUid = await getViewerUid(event);
+    const isOwner = !!viewerUid && viewerUid === ownerId;
+
     return respond(200, {
       success: true,
       listName: listData.name || 'Wishlist',
+      eventDate: typeof listData.eventDate === 'string' ? listData.eventDate : null,
+      isOwner,
       items
     });
   } catch (err) {
@@ -56,7 +64,7 @@ exports.handler = async (event) => {
 function respond(statusCode, bodyObj) {
   return {
     statusCode,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     body: JSON.stringify(bodyObj)
   };
 }

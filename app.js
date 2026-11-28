@@ -44,6 +44,10 @@ const sharedListsEmpty = document.getElementById('shared-lists-empty');
 const sharePanelListClose = document.getElementById('share-panel-list-close');
 const shareNewBtn = document.getElementById('share-new-btn');
 const shareListNameInput = document.getElementById('share-list-name');
+const shareListDateInput = document.getElementById('share-list-date');
+const shareListDateClear = document.getElementById('share-list-date-clear');
+const shareCreateHeading = document.getElementById('share-create-heading');
+let editingShareId = null; // null = creating a new list; otherwise the list being edited
 const shareItemChecklist = document.getElementById('share-item-checklist');
 const shareCreateCancel = document.getElementById('share-create-cancel');
 const shareCreateConfirm = document.getElementById('share-create-confirm');
@@ -1021,7 +1025,17 @@ async function loadSharedLists() {
       return;
     }
 
-    snapshot.forEach(doc => {
+    // Dated lists first (soonest event at the top), then undated lists.
+    const docs = snapshot.docs.slice().sort((a, b) => {
+      const da = a.data().eventDate || '';
+      const dbb = b.data().eventDate || '';
+      if (da && dbb) return da.localeCompare(dbb);
+      if (da) return -1;
+      if (dbb) return 1;
+      return (a.data().name || '').localeCompare(b.data().name || '');
+    });
+
+    docs.forEach(doc => {
       const data = doc.data();
       const li = document.createElement('li');
 
@@ -1033,12 +1047,19 @@ async function loadSharedLists() {
       const count = document.createElement('span');
       count.className = 'shared-list-count';
       const n = (data.itemIds || []).length;
-      count.textContent = `${n} item${n === 1 ? '' : 's'}`;
+      const itemsText = `${n} item${n === 1 ? '' : 's'}`;
+      count.textContent = data.eventDate
+        ? `${formatEventDate(data.eventDate)} · ${itemsText}`
+        : itemsText;
       info.appendChild(name);
       info.appendChild(count);
 
       const actions = document.createElement('div');
       actions.className = 'shared-list-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.textContent = 'Edit';
+      editBtn.addEventListener('click', () => openCreateSharePanel({ id: doc.id, ...data }));
 
       const copyBtn = document.createElement('button');
       copyBtn.textContent = 'Copy Link';
@@ -1048,6 +1069,7 @@ async function loadSharedLists() {
       delBtn.textContent = 'Delete';
       delBtn.addEventListener('click', () => deleteSharedList(doc.id));
 
+      actions.appendChild(editBtn);
       actions.appendChild(copyBtn);
       actions.appendChild(delBtn);
 
@@ -1087,9 +1109,39 @@ async function deleteSharedList(shareId) {
   }
 }
 
-function openCreateSharePanel() {
-  shareListNameInput.value = '';
+// "2026-12-25" -> "Dec 25, 2026". Built from parts (not new Date("2026-12-25"))
+// so the date never shifts a day because of time zones.
+function formatEventDate(ymd) {
+  const [y, m, d] = String(ymd).split('-').map(Number);
+  if (!y || !m || !d) return '';
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric'
+  });
+}
+
+function updateDateClearBtn() {
+  shareListDateClear.classList.toggle('hidden', !shareListDateInput.value);
+}
+shareListDateInput.addEventListener('input', updateDateClearBtn);
+shareListDateInput.addEventListener('change', updateDateClearBtn);
+shareListDateClear.addEventListener('click', () => {
+  shareListDateInput.value = '';
+  updateDateClearBtn();
+});
+
+// existingList: null to create a new list, or { id, name, eventDate, itemIds } to edit one.
+function openCreateSharePanel(existingList) {
+  const list = existingList && existingList.id ? existingList : null;
+  editingShareId = list ? list.id : null;
+
+  shareCreateHeading.textContent = list ? 'Edit list' : 'New shared list';
+  shareCreateConfirm.textContent = list ? 'Save changes' : 'Create list';
+  shareListNameInput.value = list ? (list.name || '') : '';
+  shareListDateInput.value = list && list.eventDate ? list.eventDate : '';
+  updateDateClearBtn();
   shareItemChecklist.innerHTML = '';
+
+  const selectedIds = new Set(list && Array.isArray(list.itemIds) ? list.itemIds : []);
 
   allItems.forEach(item => {
     const li = document.createElement('li');
@@ -1097,6 +1149,7 @@ function openCreateSharePanel() {
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.value = item.id;
+    checkbox.checked = selectedIds.has(item.id);
 
     const img = document.createElement('img');
     img.src = item.imageUrl || 'icons/icon-96.png';
@@ -1128,12 +1181,28 @@ async function createSharedList() {
     return;
   }
 
+  const eventDate = shareListDateInput.value || null; // "YYYY-MM-DD" or null
+
   shareCreateConfirm.disabled = true;
   try {
+    if (editingShareId) {
+      await db.collection('sharedLists').doc(editingShareId).update({
+        name,
+        eventDate,
+        itemIds: checkedIds,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      editingShareId = null;
+      showSharePanel('list');
+      await loadSharedLists();
+      return;
+    }
+
     const newDocRef = db.collection('sharedLists').doc();
     await newDocRef.set({
       ownerId: currentUser.uid,
       name,
+      eventDate,
       itemIds: checkedIds,
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
@@ -1141,8 +1210,10 @@ async function createSharedList() {
     shareResultLink.value = buildShareUrl(newDocRef.id);
     showSharePanel('result');
   } catch (err) {
-    console.error('Error creating shared list:', err);
-    alert("Couldn't create that list. Please try again.");
+    console.error('Error saving shared list:', err);
+    alert(editingShareId
+      ? "Couldn't save your changes. Please try again."
+      : "Couldn't create that list. Please try again.");
   } finally {
     shareCreateConfirm.disabled = false;
   }
@@ -1150,8 +1221,11 @@ async function createSharedList() {
 
 shareListsBtn.addEventListener('click', openSharedListsModal);
 sharePanelListClose.addEventListener('click', closeSharedListsModal);
-shareNewBtn.addEventListener('click', openCreateSharePanel);
-shareCreateCancel.addEventListener('click', () => showSharePanel('list'));
+shareNewBtn.addEventListener('click', () => openCreateSharePanel(null));
+shareCreateCancel.addEventListener('click', () => {
+  editingShareId = null;
+  showSharePanel('list');
+});
 shareCreateConfirm.addEventListener('click', createSharedList);
 shareCopyLinkBtn.addEventListener('click', () => {
   shareResultLink.select();

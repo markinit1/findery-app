@@ -1,4 +1,5 @@
 const { getDb } = require('./_lib/firebaseAdmin');
+const { getViewerUid } = require('./_lib/viewer');
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'GET') {
@@ -12,6 +13,19 @@ exports.handler = async (event) => {
 
   try {
     const db = getDb();
+
+    const listDoc = await db.collection('sharedLists').doc(shareId).get();
+    if (!listDoc.exists) {
+      return respond(404, { success: false, reason: 'not_found' });
+    }
+
+    // Spoiler lock: the list's owner never gets claim data back, even if
+    // they open their own share link.
+    const viewerUid = await getViewerUid(event);
+    if (viewerUid && viewerUid === listDoc.data().ownerId) {
+      return respond(200, { success: true, claims: {}, hidden: true });
+    }
+
     const snapshot = await db.collection('sharedListClaims').doc(shareId).collection('claims').get();
 
     const claims = {};
@@ -29,7 +43,7 @@ exports.handler = async (event) => {
 function respond(statusCode, bodyObj) {
   return {
     statusCode,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     body: JSON.stringify(bodyObj)
   };
 }

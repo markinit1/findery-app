@@ -22,7 +22,9 @@
       <circle cx="50" cy="60" r="8" fill="#D4A32C"/>
     </svg>
     <h1 id="share-list-title">Loading…</h1>
-    <p class="share-page-sub">Find something to give? Mark it claimed so no one else duplicates it — that stays private, so it's still a surprise.</p>
+    <p id="share-list-date" class="share-page-date hidden"></p>
+    <p id="share-page-sub" class="share-page-sub">Find something to give? Mark it claimed so no one else duplicates it — that stays private, so it's still a surprise.</p>
+    <p id="share-owner-banner" class="share-owner-banner hidden">This is your list, the way others see it. To keep the surprise, you can't see which items have been claimed.</p>
   </header>
 
   <main id="share-content" class="share-content">
@@ -32,6 +34,10 @@
   </main>
 </div>
 
+<!-- Firebase Auth is only used to tell whether the list's owner is the one
+     looking, so their claims can be hidden from them. Visitors never sign in. -->
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
 <script src="share.js"></script>
 </body>
 </html>

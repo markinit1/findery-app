@@ -212,9 +212,16 @@
     </div>
 
     <div id="share-panel-create" class="hidden">
-      <h3>New shared list</h3>
+      <h3 id="share-create-heading">New shared list</h3>
       <label class="field-label" for="share-list-name">List name</label>
       <input type="text" id="share-list-name" class="field-input" placeholder="e.g. Christmas 2026" maxlength="60">
+
+      <label class="field-label" for="share-list-date" style="margin-top:14px;">Event date <span class="field-optional">(optional)</span></label>
+      <div class="share-date-row">
+        <input type="date" id="share-list-date" class="field-input">
+        <button type="button" class="btn-ghost btn-clear-date hidden" id="share-list-date-clear">Clear</button>
+      </div>
+      <p class="share-date-hint">Like Christmas or a birthday. Leave it blank for an anytime list.</p>
 
       <p class="field-label" style="margin-top:16px;">Select items to include</p>
       <ul id="share-item-checklist" class="share-item-checklist"></ul>

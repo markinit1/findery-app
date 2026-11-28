@@ -1,4 +1,5 @@
 const { getDb, admin } = require('./_lib/firebaseAdmin');
+const { getViewerUid } = require('./_lib/viewer');
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
@@ -28,6 +29,12 @@ exports.handler = async (event) => {
     if (!listDoc.exists) {
       return respond(404, { success: false, reason: 'not_found' });
     }
+    // The owner can't claim (or un-claim) gifts on their own list.
+    const viewerUid = await getViewerUid(event);
+    if (viewerUid && viewerUid === listDoc.data().ownerId) {
+      return respond(403, { success: false, reason: 'owner_cannot_claim' });
+    }
+
     const itemIds = listDoc.data().itemIds || [];
     if (!itemIds.includes(itemId)) {
       return respond(400, { success: false, reason: 'item_not_in_list' });

@@ -702,6 +702,27 @@ input {
   background: var(--cream);
 }
 
+.field-optional {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ink-soft);
+}
+
+.share-date-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.share-date-row .field-input { flex: 1; min-height: 44px; }
+.btn-clear-date { padding: 8px 10px; font-size: 0.8rem; }
+
+.share-date-hint {
+  font-size: 0.76rem;
+  color: var(--ink-soft);
+  margin: 6px 0 0;
+}
+
 .share-link-row {
   display: flex;
   gap: 8px;
@@ -740,6 +761,26 @@ input {
   color: var(--walnut-dark);
   font-size: 1.6rem;
   margin: 0 0 8px;
+}
+
+.share-page-date {
+  font-family: var(--font-display);
+  color: var(--brass);
+  font-size: 1rem;
+  font-weight: 600;
+  margin: -2px 0 10px;
+}
+
+.share-owner-banner {
+  max-width: 420px;
+  margin: 14px auto 0;
+  padding: 10px 14px;
+  background: var(--glass);
+  border: 1px solid rgba(139, 90, 52, 0.15);
+  border-radius: var(--radius-sm);
+  color: var(--walnut-dark);
+  font-size: 0.85rem;
+  line-height: 1.4;
 }
 
 .share-page-sub {
