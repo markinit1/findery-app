@@ -35,6 +35,48 @@ function looksBlocked(html, $) {
 
 // Price-looking amounts in text, skipping discount amounts like "Save $20"
 // or "$10 off", which are not what you'd pay.
+// Like pricesInText, but with where each price sits in the text.
+function pricesWithPositions(text) {
+  const out = [];
+  const re = /(US\s?)?\$\s?(\d{1,6}(?:,\d{3})*(?:\.\d{2})?)/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const before = text.slice(Math.max(0, m.index - 24), m.index).toLowerCase();
+    const after = text.slice(re.lastIndex, re.lastIndex + 12).toLowerCase();
+    if (/save\s*$|you save\s*$|off\s*$|savings:?\s*$|discount:?\s*$|over\s*$|orders?\s*$/.test(before)) continue;
+    if (/^\s*off\b/.test(after)) continue;
+    // Installments: "4 payments of $37.25", "$25/mo", "or $12 a month".
+    if (/(payments?|installments?)\s+of\s*$|\bor\s*$/.test(before) || /^\s*(\/\s*mo|a month|per month|\/month|x\s*\d)/.test(after)) continue;
+    const n = toNumber(m[2]);
+    if (n !== null) out.push({ n, start: m.index, end: re.lastIndex });
+  }
+  return out;
+}
+
+// A sale shown in plain text: the regular price and a lower one right next
+// to each other ("$59.95 Now $29.97", "$150.00 $99.00 Sale"), not just any
+// lower price somewhere further down the page (other products, add-ons).
+function adjacentSale(text, regular) {
+  const ps = pricesWithPositions(text);
+  const SALE_WORDS = /\b(now|sale|save|\d+\s?% off|clearance|deal|was|reg\.?|orig\.?|price)\b/i;
+  for (let i = 0; i < ps.length; i++) {
+    if (Math.abs(ps[i].n - regular) >= 0.01) continue;
+    for (const j of [i - 1, i + 1]) {
+      const q = ps[j];
+      if (!q || q.n >= regular || q.n < regular * 0.2) continue;
+      const a = Math.min(ps[i].end, q.end) === ps[i].end ? ps[i] : q;
+      const b = a === ps[i] ? q : ps[i];
+      const between = text.slice(a.end, b.start);
+      if (between.length > 30) continue;
+      // Only spacing and sale words between the two prices.
+      if (/[a-z]/i.test(between.replace(SALE_WORDS, '').replace(/\b(price|regular|reg|now|was|from|to)\b/gi, ''))) continue;
+      const around = text.slice(Math.max(0, a.start - 40), Math.min(text.length, b.end + 40));
+      if (SALE_WORDS.test(around) || between.trim() === '') return q.n;
+    }
+  }
+  return null;
+}
+
 function pricesInText(text) {
   const out = [];
   const re = /(US\s?)?\$\s?(\d{1,6}(?:,\d{3})*(?:\.\d{2})?)/g;
@@ -187,7 +229,7 @@ function readVisibleText(html) {
   }
   const windowText = scan.slice(0, 700);
   const prices = pricesInText(windowText);
-  if (!prices.length) return { price: null, saleHint: false, nearby: [] };
+  if (!prices.length) return { price: null, saleHint: false, nearby: [], windowText };
   const saleHint = /\b(now|sale|save|\d+\s?% off|clearance|deal|was|reg\.?|orig\.?)\b/i.test(windowText);
   const nearby = prices.slice(0, 4);
   // "$59.95 Now $29.97": with sale wording around, the lowest of the first
@@ -196,9 +238,9 @@ function readVisibleText(html) {
   if (saleHint && nearby.length > 1) {
     const max = Math.max(...nearby);
     const sane = nearby.filter(n => n >= max * 0.2);
-    return { price: Math.min(...sane), saleHint, nearby };
+    return { price: Math.min(...sane), saleHint, nearby, windowText };
   }
-  return { price: prices[0], saleHint, nearby };
+  return { price: prices[0], saleHint, nearby, windowText };
 }
 
 function readProduct(html, pageUrl, debug) {
@@ -233,8 +275,7 @@ function readProduct(html, pageUrl, debug) {
   // sale. If the page clearly shows a lower sale price, trust the page.
   // From plain text, only when the page shows the regular price AND a lower
   // one side by side ("$150.00 $99.00"), the usual sale layout.
-  const textSale = (visible.saleHint && price !== null && visible.nearby.some(n => Math.abs(n - price) < 0.01))
-    ? visible.price : null;
+  const textSale = price !== null && visible.windowText ? adjacentSale(visible.windowText, price) : null;
   const pageSale = saleElement ?? textSale;
   if (price !== null && pageSale !== null && pageSale < price && pageSale >= price * 0.2) {
     price = pageSale;
