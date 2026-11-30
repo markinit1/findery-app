@@ -1677,3 +1677,43 @@ body.bp-open { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .season-welcome, .season-welcome-inner { transition: none; }
 }
+
+/* ============ WISHLIST / GOT IT VIEWS ============ */
+.view-toggle {
+  display: flex;
+  background: #fff;
+  border: 1.5px solid rgba(139, 90, 52, 0.2);
+  border-radius: 999px;
+  padding: 4px;
+  margin-bottom: 12px;
+  gap: 4px;
+}
+.view-tab {
+  flex: 1;
+  border: none;
+  background: none;
+  border-radius: 999px;
+  padding: 9px 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--walnut);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.view-tab.active { background: var(--walnut); color: var(--cream-light); }
+.season-christmas .view-tab.active { background: #8A2A22; }
+.view-count { font-weight: 500; opacity: 0.75; }
+.item-card-bought { color: #2F6234 !important; }
+.app-toast-action { display: flex; align-items: center; gap: 14px; }
+.app-toast-text { flex: 1; min-width: 0; }
+.app-toast-btn {
+  background: none;
+  border: 1px solid rgba(232, 193, 88, 0.6);
+  color: #E8C158;
+  font-weight: 700;
+  font-size: 0.85rem;
+  border-radius: 999px;
+  padding: 6px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}

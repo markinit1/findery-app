@@ -91,6 +91,11 @@
   </header>
 
   <main class="app-main" id="app-main">
+    <div class="view-toggle" id="view-toggle" role="tablist" aria-label="Which items to show">
+      <button type="button" role="tab" class="view-tab" data-view="wishlist">Wishlist <span class="view-count" id="count-wishlist"></span></button>
+      <button type="button" role="tab" class="view-tab" data-view="got">Got it <span class="view-count" id="count-got"></span></button>
+    </div>
+
     <div class="wishlist-toolbar" id="wishlist-toolbar">
       <select id="sort-select" class="toolbar-select" aria-label="Sort">
         <option value="newest">Newest first</option>

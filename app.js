@@ -165,6 +165,8 @@ let currentUser = null;
 let userCategories = [];
 let activeCategory = 'All';
 let sortOrder = 'newest';
+// "wishlist" = still wanted; "got" = bought yourself or received as a gift.
+let listView = (() => { try { return localStorage.getItem('findery-view') === 'got' ? 'got' : 'wishlist'; } catch (e) { return 'wishlist'; } })();
 let storeFilter = 'All';
 let allItems = [];
 let editingItemId = null;
@@ -387,6 +389,32 @@ function getMillis(ts) {
   return ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0;
 }
 
+function isGot(item) {
+  return !!(item.purchased || item.received);
+}
+
+// When it was checked off (received date wins for gifts). 0 if unknown.
+function gotAt(item) {
+  return item.received ? getMillis(item.receivedAt) : getMillis(item.purchasedAt);
+}
+
+function shortDate(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString('en-US', sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+// ===== Wishlist / Got it views =====
+const viewTabs = document.querySelectorAll('.view-tab');
+function setListView(view) {
+  listView = view === 'got' ? 'got' : 'wishlist';
+  try { localStorage.setItem('findery-view', listView); } catch (e) { /* ignore */ }
+  renderMain();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+viewTabs.forEach(tab => tab.addEventListener('click', () => setListView(tab.dataset.view)));
+
 function populateStoreSelect() {
   const stores = Array.from(new Set(
     allItems.map(item => (item.store || '').trim()).filter(Boolean)
@@ -416,11 +444,24 @@ function renderMain() {
     filtered = filtered.filter(item => (item.store || '').trim() === storeFilter);
   }
 
-  // Keep active (unpurchased) finds up top; purchased ones settle to the bottom.
-  // Within each group, apply whichever sort the person picked.
+  // Two views: what you still want, and what you've got (bought or received).
+  const gotCount = filtered.filter(isGot).length;
+  document.getElementById('count-wishlist').textContent = `(${filtered.length - gotCount})`;
+  document.getElementById('count-got').textContent = `(${gotCount})`;
+  viewTabs.forEach(tab => {
+    const on = tab.dataset.view === listView;
+    tab.classList.toggle('active', on);
+    tab.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  filtered = filtered.filter(item => (listView === 'got') === isGot(item));
+
   const sorted = [...filtered].sort((a, b) => {
-    const doneA = !!(a.purchased || a.received), doneB = !!(b.purchased || b.received);
-    if (doneA !== doneB) return doneA ? 1 : -1;
+    // In "Got it", newest first means most recently checked off; undated last.
+    if (listView === 'got' && (sortOrder === 'newest' || sortOrder === 'oldest')) {
+      const ga = gotAt(a), gb = gotAt(b);
+      if (!ga !== !gb) return ga ? -1 : 1;
+      if (ga && gb && ga !== gb) return sortOrder === 'newest' ? gb - ga : ga - gb;
+    }
 
     switch (sortOrder) {
       case 'oldest':
@@ -445,7 +486,14 @@ function renderMain() {
     itemGrid.classList.add('hidden');
     emptyState.classList.remove('hidden');
 
-    if (activeCategory === 'All' && storeFilter === 'All') {
+    emptyAddBtn.classList.toggle('hidden', listView === 'got');
+    if (listView === 'got' && activeCategory === 'All' && storeFilter === 'All') {
+      emptyHeading.textContent = 'Nothing checked off yet';
+      emptySub.textContent = 'When you buy something or mark a gift as received, it moves here.';
+    } else if (listView === 'wishlist' && activeCategory === 'All' && storeFilter === 'All' && allItems.length) {
+      emptyHeading.textContent = 'You got everything!';
+      emptySub.textContent = 'Everything on your list is checked off. See it all under Got it.';
+    } else if (activeCategory === 'All' && storeFilter === 'All') {
       emptyHeading.textContent = 'Nothing here yet';
       emptySub.textContent = "Things you spot out in the world will show up here.";
     } else {
@@ -474,7 +522,8 @@ storeSelect.addEventListener('change', () => {
 
 function buildItemCard(item) {
   const card = document.createElement('div');
-  card.className = 'item-card' + ((item.purchased || item.received) ? ' purchased' : '');
+  // Faded only if a checked-off item ever shows outside the Got it view.
+  card.className = 'item-card' + (isGot(item) && listView !== 'got' ? ' purchased' : '');
   card.addEventListener('click', () => openItemModal(item));
 
   const mediaWrap = document.createElement('div');
@@ -563,8 +612,15 @@ function buildItemCard(item) {
   if (item.received) {
     const gift = document.createElement('p');
     gift.className = 'item-card-gift';
-    gift.textContent = item.receivedFrom ? `\ud83c\udf81 From ${item.receivedFrom}` : '\ud83c\udf81 Received as a gift';
+    const when = shortDate(getMillis(item.receivedAt));
+    gift.textContent = (item.receivedFrom ? `\ud83c\udf81 From ${item.receivedFrom}` : '\ud83c\udf81 Received as a gift') + (when ? ` \u00b7 ${when}` : '');
     body.appendChild(gift);
+  } else if (item.purchased) {
+    const bought = document.createElement('p');
+    bought.className = 'item-card-gift item-card-bought';
+    const when = shortDate(getMillis(item.purchasedAt));
+    bought.textContent = '\u2713 Bought it' + (when ? ` \u00b7 ${when}` : '');
+    body.appendChild(bought);
   }
 
   card.appendChild(body);
@@ -739,8 +795,16 @@ async function callGifts(action, payload) {
 // "Bought it myself". Goes through the server so anyone who had claimed this
 // item gets a quiet heads-up, without telling you who that was.
 async function togglePurchased(item) {
+  const nowPurchased = !item.purchased;
   try {
-    await callGifts('boughtMyself', { itemId: item.id, purchased: !item.purchased });
+    await callGifts('boughtMyself', { itemId: item.id, purchased: nowPurchased });
+    if (!item.received) {
+      if (nowPurchased) {
+        showToast('Moved to Got it', item.name || '', { label: 'Undo', onClick: () => togglePurchased({ ...item, purchased: true }) });
+      } else if (listView === 'got') {
+        showToast('Back on your Wishlist', item.name || '', { label: 'Undo', onClick: () => togglePurchased({ ...item, purchased: false }) });
+      }
+    }
   } catch (err) {
     console.error('Error toggling purchased:', err);
     showToast("Couldn't update that", 'Check your connection and try again.');
@@ -1731,14 +1795,33 @@ try {
   // Messaging isn't supported in this context (e.g. some in-app browsers) — skip silently.
 }
 
-function showToast(title, body) {
+// action (optional): { label, onClick } shows a button, e.g. Undo.
+function showToast(title, body, action) {
   const toast = document.createElement('div');
-  toast.className = 'app-toast';
-  toast.innerHTML = `<strong>${title || 'Findery'}</strong><br>${body || ''}`;
-  document.body.appendChild(toast);
-  setTimeout(() => toast.classList.add('visible'), 10);
-  setTimeout(() => {
+  toast.className = 'app-toast' + (action ? ' app-toast-action' : '');
+  const text = document.createElement('div');
+  text.className = 'app-toast-text';
+  const strong = document.createElement('strong');
+  strong.textContent = title || 'Findery';
+  text.appendChild(strong);
+  if (body) {
+    text.appendChild(document.createElement('br'));
+    text.appendChild(document.createTextNode(body));
+  }
+  toast.appendChild(text);
+  const hide = () => {
     toast.classList.remove('visible');
     setTimeout(() => toast.remove(), 300);
-  }, 5000);
+  };
+  if (action) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'app-toast-btn';
+    btn.textContent = action.label;
+    btn.addEventListener('click', () => { hide(); action.onClick(); });
+    toast.appendChild(btn);
+  }
+  document.body.appendChild(toast);
+  setTimeout(() => toast.classList.add('visible'), 10);
+  setTimeout(hide, action ? 6000 : 5000);
 }
