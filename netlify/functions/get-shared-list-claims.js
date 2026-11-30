@@ -1,6 +1,7 @@
 const { getDb } = require('./_lib/firebaseAdmin');
 const { getViewerUid } = require('./_lib/viewer');
 const { respond } = require('./_lib/http');
+const { santaForListOwner } = require('./_lib/santa');
 
 // GET ?id=<shareId>&guestId=<optional guest id>
 // Returns { claims: { itemId: { by: "Mom" | null, mine: true|false } } }.
@@ -26,15 +27,21 @@ exports.handler = async (event) => {
     const isOwner = !!viewerUid && viewerUid === listDoc.data().ownerId;
     const revealed = !!listDoc.data().revealedAt;
 
+    // In a Secret Santa, the owner's Santa shows as "Secret Santa" to
+    // everyone else until the Reveal, so the pairing stays secret.
+    const santaUid = revealed ? null : await santaForListOwner(db, listDoc.data());
+
     const snapshot = await db.collection('sharedListClaims').doc(shareId).collection('claims').get();
     const claims = {};
     snapshot.forEach(doc => {
       const c = doc.data();
       if (!c.claimed) return;
       if (isOwner && !revealed && !c.given) return;
+      const isSanta = !!santaUid && c.claimerUid === santaUid;
+      const isViewer = !!viewerUid && c.claimerUid === viewerUid;
       claims[doc.id] = {
         given: !!c.given,
-        by: c.claimerName || null,
+        by: (isSanta && !isViewer && !c.given) ? 'Secret Santa' : (c.claimerName || null),
         mine: !!((viewerUid && c.claimerUid === viewerUid) || (guestId && c.guestId && c.guestId === guestId)),
         // Old claims (before names) can be undone by anyone, as before.
         legacy: !c.claimerUid && !c.guestId

@@ -425,6 +425,14 @@ window.FinderyCircles = (function () {
         <option value="christmas">Christmas: garland, lights and snow</option>
         <option value="birthday">Birthday: bunting and confetti</option>
       </select>
+      <label class="santa-toggle-row" style="margin-top:16px;">
+        <input type="checkbox" id="occ-santa">
+        <span><strong>Make it a Secret Santa</strong><small>Everyone draws one person to buy for. You'll draw names when everyone has joined.</small></span>
+      </label>
+      <div id="occ-santa-limit-row" class="hidden" style="margin-top:10px;">
+        <label class="field-label" for="occ-santa-limit">Spending limit <span class="field-optional">(optional)</span></label>
+        <div class="limit-input"><span>$</span><input type="number" id="occ-santa-limit" class="field-input" min="1" max="10000" step="1" inputmode="numeric" placeholder="50"></div>
+      </div>
       <p class="auth-error hidden" data-role="error"></p>
       <div class="modal-actions modal-actions-split">
         <button type="button" class="btn-ghost" data-act="cancel">Cancel</button>
@@ -436,6 +444,10 @@ window.FinderyCircles = (function () {
     const themeEl = circlesBody.querySelector('#occ-theme');
     const errEl = circlesBody.querySelector('[data-role="error"]');
     const startBtn = circlesBody.querySelector('[data-act="start"]');
+    const santaEl = circlesBody.querySelector('#occ-santa');
+    const santaLimitRow = circlesBody.querySelector('#occ-santa-limit-row');
+    const santaLimitEl = circlesBody.querySelector('#occ-santa-limit');
+    santaEl.addEventListener('change', () => santaLimitRow.classList.toggle('hidden', !santaEl.checked));
     let themeTouched = false;
     themeEl.addEventListener('change', () => { themeTouched = true; });
     nameEl.addEventListener('input', () => {
@@ -452,7 +464,10 @@ window.FinderyCircles = (function () {
       startBtn.disabled = true;
       try {
         const data = await api('circles', {
-          body: { action: 'startOccasion', circleId, name, date: dateEl.value || null, theme: themeEl.value }
+          body: {
+            action: 'startOccasion', circleId, name, date: dateEl.value || null, theme: themeEl.value,
+            santa: { enabled: santaEl.checked, limit: santaLimitEl.value ? Number(santaLimitEl.value) : null }
+          }
         });
         await fetchOverview(circleId);
         renderOccasion(circleId, data.occasionId, true);
@@ -477,8 +492,12 @@ window.FinderyCircles = (function () {
     const withList = new Set(listsIn.map(l => l.ownerId));
     const me = ov.members.find(m => m.isMe);
 
-    // Me first, then everyone else alphabetically.
-    const ordered = [me, ...ov.members.filter(m => !m.isMe).sort((a, b) => a.name.localeCompare(b.name))].filter(Boolean);
+    // Me first, then (in a drawn Secret Santa) the person I'm buying for,
+    // then everyone else alphabetically.
+    const giftee = occ.santa && occ.santa.myGiftee ? occ.santa.myGiftee : null;
+    const others = ov.members.filter(m => !m.isMe).sort((a, b) => a.name.localeCompare(b.name));
+    if (giftee) others.sort((a, b) => (a.uid === giftee.uid ? -1 : b.uid === giftee.uid ? 1 : 0));
+    const ordered = [me, ...others].filter(Boolean);
     const rows = ordered.map(m => {
       const theirs = listsIn.filter(l => l.ownerId === m.uid);
       if (!theirs.length) {
@@ -486,8 +505,9 @@ window.FinderyCircles = (function () {
           ? `<div class="occasion-missing occasion-missing-me">You haven't added a list yet</div>`
           : `<div class="occasion-missing">${esc(m.name)} hasn't added a list yet</div>`;
       }
+      const highlight = giftee && m.uid === giftee.uid ? ' occasion-list-row-santa' : '';
       return theirs.map(l => `
-        <a class="occasion-list-row" href="share.html?id=${encodeURIComponent(l.id)}">
+        <a class="occasion-list-row${highlight}" href="share.html?id=${encodeURIComponent(l.id)}">
           <span class="circle-row-name">${m.isMe ? 'Your list' : `${esc(m.name)}'s list`}${theirs.length > 1 ? ` · ${esc(l.name)}` : ''}</span>
           <span class="circle-row-meta">${l.itemCount} item${l.itemCount === 1 ? '' : 's'} ›</span>
         </a>`).join('');
@@ -503,6 +523,7 @@ window.FinderyCircles = (function () {
         <p class="occasion-hero-name">${esc(occ.name)}</p>
         <p class="occasion-hero-date">${esc(subtitle)}</p>
       </div>
+      ${santaCardHtml(occ, ov, listsIn)}
       <div class="occasion-lists">${rows}</div>
       <p class="share-date-hint occasion-hint">Tap someone's list to see it and claim gifts. Claims stay hidden from the person whose list it is.</p>
       <div class="modal-actions modal-actions-split">
@@ -519,6 +540,103 @@ window.FinderyCircles = (function () {
     circlesBody.querySelector('[data-act="back"]').addEventListener('click', () => renderCircle(circleId));
     circlesBody.querySelector('[data-act="close"]').addEventListener('click', closeModal);
     circlesBody.querySelector('[data-act="add"]').addEventListener('click', () => renderAddList(circleId, occ));
+    wireSantaCard(circleId, occ);
+  }
+
+  // ---------- Secret Santa ----------
+  function santaCardHtml(occ, ov, listsIn) {
+    const s = occ.santa || {};
+    const limitText = s.limit ? ` \u00b7 $${s.limit} limit` : '';
+    if (!s.enabled) {
+      return occ.isMine
+        ? `<button type="button" class="link-btn santa-enable-link" data-act="santa-settings">\ud83c\udf85 Make this a Secret Santa</button>`
+        : '';
+    }
+    const settingsLink = occ.isMine ? '<button type="button" class="link-btn" data-act="santa-settings">Settings</button>' : '';
+    if (!s.drawn) {
+      const enough = ov.members.length >= 3;
+      const body = occ.isMine
+        ? (enough
+          ? `<p>Draw names once everyone has joined the circle. ${ov.members.length} people are in right now.</p>
+             <button type="button" class="btn-primary btn-small" data-act="santa-draw">Draw names</button>`
+          : `<p>Secret Santa needs at least 3 people in the circle. Send the invite link to the rest of the family.</p>`)
+        : `<p>Waiting for ${esc(occ.createdByName || 'the organizer')} to draw names.</p>`;
+      return `<div class="santa-card"><p class="santa-title">\ud83c\udf85 Secret Santa${esc(limitText)}</p>${body}<div class="santa-links">${settingsLink}</div></div>`;
+    }
+    if (!s.inDraw || !s.myGiftee) {
+      return `<div class="santa-card"><p class="santa-title">\ud83c\udf85 Secret Santa${esc(limitText)}</p>
+        <p>Names were drawn before you joined. ${occ.isMine ? 'Redraw to include everyone.' : `Ask ${esc(occ.createdByName || 'the organizer')} to redraw so you're included.`}</p>
+        <div class="santa-links">${occ.isMine ? '<button type="button" class="link-btn" data-act="santa-redraw">Redraw names</button>' : ''}${settingsLink}</div></div>`;
+    }
+    const g = s.myGiftee;
+    const theirList = listsIn.find(l => l.ownerId === g.uid);
+    const action = theirList
+      ? `<a class="btn-primary btn-small santa-see-list" href="share.html?id=${encodeURIComponent(theirList.id)}">See ${esc(g.name)}'s list</a>`
+      : `<p class="santa-note">${esc(g.name)} hasn't added a list yet.</p>`;
+    return `<div class="santa-card santa-card-drawn">
+      <p class="santa-title">\ud83c\udf85 Secret Santa${esc(limitText)}</p>
+      <p class="santa-you-buy">You're buying for</p>
+      <p class="santa-giftee">${esc(g.name)}</p>
+      ${action}
+      <p class="santa-note">Keep it secret! Your claims on ${esc(g.name)}'s list show as \u201cSecret Santa\u201d to everyone else.</p>
+      <div class="santa-links">${occ.isMine ? '<button type="button" class="link-btn" data-act="santa-redraw">Redraw names</button>' : ''}${settingsLink}</div>
+    </div>`;
+  }
+
+  function wireSantaCard(circleId, occ) {
+    const q = (sel) => circlesBody.querySelector(sel);
+    const settings = q('[data-act="santa-settings"]');
+    if (settings) settings.addEventListener('click', () => renderSantaSettings(circleId, occ));
+    const draw = async (btn, redraw) => {
+      if (redraw && !confirm('Draw names again? Everyone will get a new person, and the old picks are gone.')) return;
+      btn.disabled = true;
+      try {
+        await api('circles', { body: { action: 'drawNames', circleId, occasionId: occ.id } });
+        await fetchOverview(circleId);
+        renderOccasion(circleId, occ.id, true);
+        showToast(redraw ? 'Names drawn again' : 'Names drawn!', 'Everyone has been told to check who they\u2019re buying for.');
+      } catch (err) {
+        btn.disabled = false;
+        showToast("Couldn't draw names", err.reason === 'need_three' ? 'You need at least 3 people in the circle.' : friendlyError(err));
+      }
+    };
+    const drawBtn = q('[data-act="santa-draw"]');
+    if (drawBtn) drawBtn.addEventListener('click', () => draw(drawBtn, false));
+    const redrawBtn = q('[data-act="santa-redraw"]');
+    if (redrawBtn) redrawBtn.addEventListener('click', () => draw(redrawBtn, true));
+  }
+
+  function renderSantaSettings(circleId, occ) {
+    const s = occ.santa || {};
+    setBody(`
+      <button type="button" class="back-link" data-act="back">\u2039 ${esc(occ.name)}</button>
+      <h3>Secret Santa</h3>
+      <label class="santa-toggle-row">
+        <input type="checkbox" id="santa-on" ${s.enabled ? 'checked' : ''}>
+        <span><strong>Secret Santa for ${esc(occ.name)}</strong><small>Everyone draws one person to buy for.${s.drawn ? ' Turning it off forgets the names that were drawn.' : ''}</small></span>
+      </label>
+      <label class="field-label" for="santa-limit" style="margin-top:14px;">Spending limit <span class="field-optional">(optional)</span></label>
+      <div class="limit-input"><span>$</span><input type="number" id="santa-limit" class="field-input" min="1" max="10000" step="1" inputmode="numeric" placeholder="50" value="${s.limit || ''}"></div>
+      <div class="modal-actions modal-actions-split">
+        <button type="button" class="btn-ghost" data-act="cancel">Cancel</button>
+        <button type="button" class="btn-primary btn-small" data-act="save">Save</button>
+      </div>`);
+    const back = () => renderOccasion(circleId, occ.id);
+    circlesBody.querySelector('[data-act="back"]').addEventListener('click', back);
+    circlesBody.querySelector('[data-act="cancel"]').addEventListener('click', back);
+    circlesBody.querySelector('[data-act="save"]').addEventListener('click', async (e) => {
+      const enabled = circlesBody.querySelector('#santa-on').checked;
+      if (!enabled && s.drawn && !confirm('Turn off Secret Santa? The names that were drawn will be forgotten.')) return;
+      e.currentTarget.disabled = true;
+      const limitVal = circlesBody.querySelector('#santa-limit').value;
+      try {
+        await api('circles', { body: { action: 'santaSettings', circleId, occasionId: occ.id, enabled, limit: limitVal ? Number(limitVal) : null } });
+        back();
+      } catch (err) {
+        e.currentTarget.disabled = false;
+        showToast("Couldn't save that", friendlyError(err));
+      }
+    });
   }
 
   async function renderAddList(circleId, occ) {

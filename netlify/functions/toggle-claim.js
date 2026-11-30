@@ -2,6 +2,7 @@ const { getDb, admin } = require('./_lib/firebaseAdmin');
 const { getViewerUid } = require('./_lib/viewer');
 const { respond, parseBody, cleanText } = require('./_lib/http');
 const { sendToUsers, giversForList } = require('./_lib/push');
+const { santaForListOwner } = require('./_lib/santa');
 
 // POST { shareId, itemId, claimed, guestId?, guestName? }
 //   or { shareId, itemId, given: true, guestId? }  (the claimer marks it handed over;
@@ -128,7 +129,8 @@ exports.handler = async (event) => {
       ]);
       const ownerName = (ownerSnap.exists && ownerSnap.data().displayName) || 'their';
       const itemName = (itemSnap.exists && itemSnap.data().name) || 'something';
-      const who = claimerName || 'Someone';
+      const santaUid = viewerUid ? await santaForListOwner(db, list) : null;
+      const who = (santaUid && santaUid === viewerUid) ? `${ownerName === 'their' ? 'Their' : ownerName + '\u2019s'} Secret Santa` : (claimerName || 'Someone');
       const recipients = givers.filter(uid => uid !== viewerUid);
       await sendToUsers(db, recipients, {
         title: `${list.name || 'A list'}: claimed`,

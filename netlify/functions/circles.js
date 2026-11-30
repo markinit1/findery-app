@@ -3,6 +3,7 @@ const { getDb, admin } = require('./_lib/firebaseAdmin');
 const { getViewerUid } = require('./_lib/viewer');
 const { respond, parseBody, cleanText, cleanTheme, cleanDate } = require('./_lib/http');
 const { sendToUsers } = require('./_lib/push');
+const { assignmentId, drawPairs, cleanLimit } = require('./_lib/santa');
 
 // All circle and occasion changes go through here, so the database rules can
 // stay "members may read, nobody may write" for circles from the app itself.
@@ -15,6 +16,9 @@ const { sendToUsers } = require('./_lib/push');
 //   startOccasion { circleId, name, date, theme } -> { occasionId }
 //   setName       { name }   (your display name, copied into every circle you're in)
 //   announceLists { listId } (after you add a list to occasions: tells the circle, once per occasion)
+//   santaSettings { circleId, occasionId, enabled, limit }   (occasion starter only)
+//   drawNames     { circleId, occasionId }                    (occasion starter only; also redraws)
+//   startOccasion also accepts santa: { enabled, limit }
 
 const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I lookalikes
 
@@ -127,7 +131,13 @@ exports.handler = async (event) => {
           createdBy: uid,
           createdByName: myName,
           createdAt: FieldValue.serverTimestamp(),
-          createdAtMs: Date.now()
+          createdAtMs: Date.now(),
+          santa: {
+            enabled: !!(body.santa && body.santa.enabled),
+            limit: body.santa ? cleanLimit(body.santa.limit) : null,
+            drawnAtMs: null,
+            participantCount: 0
+          }
         });
         const circleData = (await ref.get()).data();
         await sendToUsers(db, (circleData.memberIds || []).filter(m => m !== uid), {
@@ -147,6 +157,49 @@ exports.handler = async (event) => {
         mine.forEach(doc => batch.update(doc.ref, { [`members.${uid}.name`]: name }));
         await batch.commit();
         return respond(200, { success: true, name });
+      }
+
+      case 'santaSettings':
+      case 'drawNames': {
+        const { ref, data: circleData, error } = await loadCircleForMember(db, body.circleId, uid);
+        if (error) return error;
+        if (typeof body.occasionId !== 'string' || !body.occasionId) return respond(400, { success: false, reason: 'missing_occasion' });
+        const occRef = ref.collection('occasions').doc(body.occasionId);
+        const occSnap = await occRef.get();
+        if (!occSnap.exists) return respond(404, { success: false, reason: 'occasion_not_found' });
+        const occ = occSnap.data();
+        if (occ.createdBy !== uid) return respond(403, { success: false, reason: 'starter_only' });
+        const santa = occ.santa || {};
+        const assignRef = db.collection('santaAssignments').doc(assignmentId(ref.id, occRef.id));
+
+        if (body.action === 'santaSettings') {
+          const enabled = !!body.enabled;
+          const update = { 'santa.enabled': enabled, 'santa.limit': cleanLimit(body.limit) };
+          if (!enabled) {
+            // Turning it off forgets the draw.
+            update['santa.drawnAtMs'] = null;
+            update['santa.participantCount'] = 0;
+            await assignRef.delete();
+          }
+          await occRef.update(update);
+          return respond(200, { success: true });
+        }
+
+        // drawNames
+        if (!santa.enabled) return respond(400, { success: false, reason: 'santa_off' });
+        const members = circleData.memberIds || [];
+        if (members.length < 3) return respond(400, { success: false, reason: 'need_three' });
+        const redraw = !!santa.drawnAtMs;
+        await assignRef.set({ pairs: drawPairs(members), drawnAtMs: Date.now() });
+        await occRef.update({ 'santa.drawnAtMs': Date.now(), 'santa.participantCount': members.length });
+        await sendToUsers(db, members, {
+          title: `${occ.name}: Secret Santa`,
+          body: redraw
+            ? 'Names were drawn again. Open Findery to see who you\u2019re buying for now.'
+            : 'Names are drawn! Open Findery to see who you\u2019re buying for.',
+          path: `/?circle=${encodeURIComponent(ref.id)}&occasion=${encodeURIComponent(occRef.id)}`
+        });
+        return respond(200, { success: true, participants: members.length, redraw });
       }
 
       case 'announceLists': {

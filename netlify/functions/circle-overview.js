@@ -1,6 +1,7 @@
 const { getDb } = require('./_lib/firebaseAdmin');
 const { getViewerUid } = require('./_lib/viewer');
 const { respond } = require('./_lib/http');
+const { assignmentId } = require('./_lib/santa');
 
 // GET ?circleId=...  (signed-in members only)
 // Everything the circle screen needs in one call: members, occasions, and the
@@ -61,17 +62,38 @@ exports.handler = async (event) => {
     });
 
     const occasions = [];
-    occSnap.forEach(doc => {
+    for (const doc of occSnap.docs) {
       const o = doc.data();
+      const s = o.santa || {};
+      const santa = {
+        enabled: !!s.enabled,
+        limit: typeof s.limit === 'number' ? s.limit : null,
+        drawn: !!s.drawnAtMs,
+        participantCount: s.participantCount || 0,
+        myGiftee: null,
+        inDraw: false
+      };
+      // Only ever your own giftee, never anyone else's pairing.
+      if (santa.enabled && santa.drawn) {
+        const a = await db.collection('santaAssignments').doc(assignmentId(circleId, doc.id)).get();
+        const pairs = a.exists ? (a.data().pairs || {}) : {};
+        if (pairs[uid]) {
+          santa.inDraw = true;
+          const giftee = pairs[uid];
+          santa.myGiftee = { uid: giftee, name: (membersMap[giftee] && membersMap[giftee].name) || 'Someone', stillMember: memberIds.includes(giftee) };
+        }
+      }
       occasions.push({
         id: doc.id,
         name: o.name || 'Occasion',
         date: typeof o.date === 'string' ? o.date : null,
         theme: o.theme || 'classic',
         createdByName: o.createdByName || null,
-        createdBy: o.createdBy || null
+        createdBy: o.createdBy || null,
+        isMine: o.createdBy === uid,
+        santa
       });
-    });
+    }
     // Soonest dated occasions first, undated last.
     occasions.sort((a, b) => {
       if (a.date && b.date) return a.date.localeCompare(b.date);

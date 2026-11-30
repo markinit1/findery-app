@@ -1450,3 +1450,42 @@ input {
 }
 .reveal-item { font-weight: 600; color: var(--ink); }
 .reveal-from { color: var(--brass); font-weight: 700; white-space: nowrap; }
+
+/* ============ SECRET SANTA ============ */
+.santa-toggle-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.santa-toggle-row input { margin-top: 3px; }
+.santa-toggle-row strong { display: block; font-size: 0.9rem; color: var(--ink); }
+.santa-toggle-row small { display: block; font-size: 0.78rem; color: var(--ink-soft); margin-top: 2px; line-height: 1.35; }
+.limit-input { display: flex; align-items: center; gap: 6px; max-width: 160px; }
+.limit-input span { font-weight: 700; color: var(--walnut); }
+
+.santa-enable-link { display: block; margin: 0 0 12px; font-size: 0.86rem; }
+.santa-card {
+  background: var(--cream-light);
+  border: 1.5px solid rgba(178, 58, 46, 0.35);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  margin: 0 0 14px;
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+.santa-card p { margin: 0 0 8px; }
+.santa-title { font-weight: 700; color: #8A2A22; font-size: 0.9rem; }
+.santa-card-drawn { text-align: center; background: #FBF3EA; }
+.santa-you-buy { color: var(--ink-soft); margin: 4px 0 0 !important; }
+.santa-giftee {
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-weight: 600;
+  color: var(--walnut-dark);
+  margin: 0 0 10px !important;
+}
+.santa-see-list { display: inline-block; text-decoration: none; margin-bottom: 10px; }
+.santa-note { font-size: 0.78rem; color: var(--ink-soft); }
+.santa-links { display: flex; gap: 16px; justify-content: center; font-size: 0.8rem; }
+.santa-card:not(.santa-card-drawn) .santa-links { justify-content: flex-start; }
+.occasion-list-row-santa {
+  border: 2px solid #B23A2E !important;
+  background: #FBF3EA !important;
+}
+.santa-links { margin-top: 10px; }
