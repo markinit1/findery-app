@@ -4,7 +4,9 @@ const { respond } = require('./_lib/http');
 
 // GET ?id=<shareId>&guestId=<optional guest id>
 // Returns { claims: { itemId: { by: "Mom" | null, mine: true|false } } }.
-// Spoiler lock: the list's owner always gets an empty set back.
+// Spoiler lock: the list's owner gets nothing back, except gifts that are
+// already revealed: items the giver marked "given", or everything once the
+// owner has tapped Reveal after the event.
 exports.handler = async (event) => {
   if (event.httpMethod !== 'GET') {
     return respond(405, { success: false, reason: 'method_not_allowed' });
@@ -21,16 +23,17 @@ exports.handler = async (event) => {
     if (!listDoc.exists) return respond(404, { success: false, reason: 'not_found' });
 
     const viewerUid = await getViewerUid(event);
-    if (viewerUid && viewerUid === listDoc.data().ownerId) {
-      return respond(200, { success: true, claims: {}, hidden: true });
-    }
+    const isOwner = !!viewerUid && viewerUid === listDoc.data().ownerId;
+    const revealed = !!listDoc.data().revealedAt;
 
     const snapshot = await db.collection('sharedListClaims').doc(shareId).collection('claims').get();
     const claims = {};
     snapshot.forEach(doc => {
       const c = doc.data();
       if (!c.claimed) return;
+      if (isOwner && !revealed && !c.given) return;
       claims[doc.id] = {
+        given: !!c.given,
         by: c.claimerName || null,
         mine: !!((viewerUid && c.claimerUid === viewerUid) || (guestId && c.guestId && c.guestId === guestId)),
         // Old claims (before names) can be undone by anyone, as before.
@@ -38,7 +41,7 @@ exports.handler = async (event) => {
       };
     });
 
-    return respond(200, { success: true, claims });
+    return respond(200, { success: true, claims, ...(isOwner ? { hidden: !revealed, revealed } : {}) });
   } catch (err) {
     console.error('get-shared-list-claims error:', err);
     return respond(500, { success: false, reason: 'server_error' });

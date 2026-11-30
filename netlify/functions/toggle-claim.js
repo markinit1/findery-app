@@ -4,6 +4,8 @@ const { respond, parseBody, cleanText } = require('./_lib/http');
 const { sendToUsers, giversForList } = require('./_lib/push');
 
 // POST { shareId, itemId, claimed, guestId?, guestName? }
+//   or { shareId, itemId, given: true, guestId? }  (the claimer marks it handed over;
+//   that one item is then revealed to the owner as Received, from the claimer)
 //
 // Who's claiming:
 //   - Signed-in Findery users send their sign-in token; their circle name is used.
@@ -65,7 +67,27 @@ exports.handler = async (event) => {
       (guestId && existing.guestId === guestId)
     ));
 
+    if (body.given === true) {
+      if (!isClaimed || !isMine) return respond(403, { success: false, reason: 'not_your_claim' });
+      if (!existing.given) {
+        await claimRef.update({ given: true, givenAt: admin.firestore.FieldValue.serverTimestamp() });
+        const iRef = db.collection('users').doc(list.ownerId).collection('items').doc(itemId);
+        const iSnap = await iRef.get();
+        if (iSnap.exists && !iSnap.data().received) {
+          await iRef.update({
+            received: true,
+            receivedFrom: existing.claimerName || null,
+            receivedAt: admin.firestore.FieldValue.serverTimestamp()
+          });
+        }
+      }
+      return respond(200, { success: true, claimed: true, given: true, by: existing.claimerName || null, mine: true });
+    }
+
     if (!claimed) {
+      if (isClaimed && existing.given) {
+        return respond(403, { success: false, reason: 'already_given' });
+      }
       if (isClaimed && hasClaimer && !isMine) {
         return respond(403, { success: false, reason: 'not_your_claim' });
       }

@@ -1389,3 +1389,64 @@ input {
 .switch[aria-checked="true"] { background: #3D7A4E; }
 .switch[aria-checked="true"]::after { transform: translateX(18px); }
 #guest-name-input { width: 100%; box-sizing: border-box; }
+
+/* ============ GIFTS (Drop 4) ============ */
+.given-link {
+  background: none;
+  border: none;
+  padding: 6px 0 0;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--brass);
+  cursor: pointer;
+  text-align: center;
+  width: 100%;
+}
+.claim-btn.claimed-given {
+  background: var(--glass);
+  border-color: rgba(139, 90, 52, 0.2);
+  color: var(--walnut-dark);
+}
+.gift-label {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--walnut);
+}
+.item-card-gift {
+  margin: 4px 0 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--walnut);
+}
+.gift-section { margin: 4px 0 12px; }
+.gift-mark-btn { width: 100%; }
+.gift-form { display: flex; gap: 8px; margin-top: 8px; }
+.gift-form .field-input { flex: 1; }
+.gift-received-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--glass);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--walnut-dark);
+}
+.reveal-btn {
+  background: var(--walnut) !important;
+  color: var(--cream-light) !important;
+  border-color: var(--walnut) !important;
+}
+.reveal-ul { list-style: none; margin: 8px 0 12px; padding: 0; }
+.reveal-ul li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 2px;
+  border-bottom: 1px solid rgba(139, 90, 52, 0.12);
+}
+.reveal-item { font-weight: 600; color: var(--ink); }
+.reveal-from { color: var(--brass); font-weight: 700; white-space: nowrap; }

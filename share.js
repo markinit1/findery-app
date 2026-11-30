@@ -14,6 +14,7 @@ const sharePageBack = document.getElementById('share-page-back');
 
 let claimState = {};   // itemId -> { by: "Mom" | null, mine: bool, legacy: bool }
 let ownerFirstName = null;
+let ownerRevealed = false;
 
 // ===== Guests (no Findery account) =====
 // A random id kept on this device lets a guest undo their own claim, and an
@@ -141,7 +142,9 @@ async function init() {
     showBackLink();
     isOwner = !!listData.isOwner;
     ownerFirstName = listData.ownerName || null;
-    claimState = (!isOwner && claimsData.success) ? normalizeClaims(claimsData.claims || {}) : {};
+    // The owner only ever gets back gifts that are already revealed.
+    claimState = claimsData.success ? normalizeClaims(claimsData.claims || {}) : {};
+    ownerRevealed = !!claimsData.revealed;
     render(listData.listName, listData.eventDate, listData.items);
     applyTheme(listData.theme);
   } catch (err) {
@@ -204,6 +207,9 @@ function render(listName, eventDate, items) {
 
   if (isOwner) {
     sharePageSub.classList.add('hidden');
+    if (ownerRevealed) {
+      shareOwnerBanner.textContent = 'Gifts revealed. Here\u2019s who got you what.';
+    }
     shareOwnerBanner.classList.remove('hidden');
   }
 
@@ -265,13 +271,32 @@ function buildShareCard(item) {
 
   // The owner gets no claim button: they can't claim their own gifts,
   // and showing claim state would spoil the surprise.
-  if (!isOwner) {
+  if (isOwner) {
+    // Only revealed gifts ever reach the owner.
+    const gift = claimState[item.id];
+    if (gift) {
+      const label = document.createElement('p');
+      label.className = 'gift-label';
+      label.textContent = gift.by ? `\ud83c\udf81 From ${gift.by}` : '\ud83c\udf81 A gift';
+      body.appendChild(label);
+    }
+  } else {
     const claimBtn = document.createElement('button');
     claimBtn.className = 'claim-btn';
     claimBtn.dataset.itemId = item.id;
     updateClaimBtn(claimBtn, claimState[item.id]);
     claimBtn.addEventListener('click', () => toggleClaim(item.id, claimBtn));
     body.appendChild(claimBtn);
+
+    // "Mark as given": shown on your own claim once you've handed it over.
+    const givenBtn = document.createElement('button');
+    givenBtn.type = 'button';
+    givenBtn.className = 'given-link';
+    givenBtn.textContent = 'Mark as given';
+    givenBtn.addEventListener('click', () => markGiven(item.id, claimBtn, givenBtn));
+    claimBtn._givenBtn = givenBtn;
+    body.appendChild(givenBtn);
+    updateClaimBtn(claimBtn, claimState[item.id]);
   }
 
   card.appendChild(body);
@@ -283,16 +308,23 @@ function normalizeClaims(raw) {
   const out = {};
   Object.keys(raw).forEach(id => {
     const c = raw[id];
-    if (c === true) out[id] = { by: null, mine: false, legacy: true };
-    else if (c && typeof c === 'object') out[id] = { by: c.by || null, mine: !!c.mine, legacy: !!c.legacy };
+    if (c === true) out[id] = { by: null, mine: false, legacy: true, given: false };
+    else if (c && typeof c === 'object') out[id] = { by: c.by || null, mine: !!c.mine, legacy: !!c.legacy, given: !!c.given };
   });
   return out;
 }
 
 // claim: undefined (nobody), or { by, mine, legacy }
 function updateClaimBtn(btn, claim) {
-  btn.classList.remove('claimed', 'claimed-mine', 'claimed-other');
+  btn.classList.remove('claimed', 'claimed-mine', 'claimed-other', 'claimed-given');
   btn.disabled = false;
+  if (btn._givenBtn) btn._givenBtn.classList.toggle('hidden', !(claim && claim.mine && !claim.given));
+  if (claim && claim.given) {
+    btn.textContent = claim.mine ? '\ud83c\udf81 You gave this' : `\ud83c\udf81 ${claim.by || 'Someone'} gave this`;
+    btn.classList.add('claimed', 'claimed-given');
+    btn.disabled = true;
+    return;
+  }
   if (!claim) {
     btn.textContent = "I'll get this";
     return;
@@ -310,10 +342,35 @@ function updateClaimBtn(btn, claim) {
   }
 }
 
+async function markGiven(itemId, claimBtn, givenBtn) {
+  const whose = ownerFirstName || 'they';
+  if (!confirm(`Mark this as given? ${ownerFirstName ? whose : 'They'} will see it came from you.`)) return;
+  givenBtn.disabled = true;
+  try {
+    const response = await fetch('/.netlify/functions/toggle-claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ shareId, itemId, given: true, ...(authToken ? {} : { guestId: getGuestId() }) })
+    });
+    const data = await response.json();
+    if (data.success) {
+      claimState[itemId] = { ...(claimState[itemId] || {}), mine: true, given: true, by: data.by || null };
+      showShareToast('Marked as given.');
+    } else {
+      showShareToast('That didn\u2019t save. Try again.');
+    }
+  } catch (err) {
+    showShareToast('That didn\u2019t save. Check your connection and try again.');
+  } finally {
+    givenBtn.disabled = false;
+    updateClaimBtn(claimBtn, claimState[itemId]);
+  }
+}
+
 async function toggleClaim(itemId, btn) {
   const current = claimState[itemId];
   const wantClaim = !current;
-  if (current && !current.mine && !current.legacy) return;
+  if (current && ((!current.mine && !current.legacy) || current.given)) return;
 
   let guestName = null;
   if (wantClaim && !authToken) {
@@ -334,7 +391,7 @@ async function toggleClaim(itemId, btn) {
     });
     const data = await response.json();
     if (data.success) {
-      claimState[itemId] = data.claimed ? { by: data.by || null, mine: true, legacy: false } : undefined;
+      claimState[itemId] = data.claimed ? { by: data.by || null, mine: true, legacy: false, given: false } : undefined;
       if (!data.claimed) delete claimState[itemId];
       if (data.claimed) showShareToast('Got it. The rest of the family will see you\u2019ve got this one.');
     } else if (data.reason === 'already_claimed') {

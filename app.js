@@ -40,6 +40,61 @@ const sharePanelList = document.getElementById('share-panel-list');
 const sharePanelCreate = document.getElementById('share-panel-create');
 const sharePanelResult = document.getElementById('share-panel-result');
 const sharedListsUl = document.getElementById('shared-lists-ul');
+const sharePanelReveal = document.getElementById('share-panel-reveal');
+const revealHeading = document.getElementById('reveal-heading');
+const revealSub = document.getElementById('reveal-sub');
+const revealUl = document.getElementById('reveal-ul');
+
+// Today in the family's time zone, "YYYY-MM-DD". Reveal opens the day after
+// a list's event date (the server checks this too).
+function todayPacificYmd() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date());
+  const get = (t) => parts.find(p => p.type === t).value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+function dayAfter(ymd) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const next = new Date(Date.UTC(y, m - 1, d + 1));
+  return next.toISOString().slice(0, 10);
+}
+
+async function openReveal(listId, listName) {
+  revealHeading.textContent = `Your gifts: ${listName}`;
+  revealSub.textContent = 'Opening\u2026';
+  revealUl.innerHTML = '';
+  showSharePanel('reveal');
+  try {
+    const data = await callGifts('reveal', { listId });
+    revealUl.innerHTML = '';
+    if (!data.gifts.length) {
+      revealSub.textContent = 'Nobody claimed anything on this list through Findery. You can still mark gifts as received from each item.';
+      return;
+    }
+    revealSub.textContent = 'Here\u2019s who got you what. These are now marked Received on your list.';
+    data.gifts.forEach(g => {
+      const li = document.createElement('li');
+      const nameEl = document.createElement('span');
+      nameEl.className = 'reveal-item';
+      nameEl.textContent = g.name;
+      const fromEl = document.createElement('span');
+      fromEl.className = 'reveal-from';
+      fromEl.textContent = g.from ? `from ${g.from}` : 'a gift';
+      li.appendChild(nameEl);
+      li.appendChild(fromEl);
+      revealUl.appendChild(li);
+    });
+  } catch (err) {
+    revealSub.textContent = err.reason === 'too_early'
+      ? 'Not yet! Reveal opens the day after the event.'
+      : 'Couldn\u2019t open your gifts. Check your connection and try again.';
+  }
+}
+document.getElementById('reveal-done').addEventListener('click', async () => {
+  showSharePanel('list');
+  await loadSharedLists();
+});
 const sharedListsEmpty = document.getElementById('shared-lists-empty');
 const sharePanelListClose = document.getElementById('share-panel-list-close');
 const shareNewBtn = document.getElementById('share-new-btn');
@@ -364,7 +419,8 @@ function renderMain() {
   // Keep active (unpurchased) finds up top; purchased ones settle to the bottom.
   // Within each group, apply whichever sort the person picked.
   const sorted = [...filtered].sort((a, b) => {
-    if (!!a.purchased !== !!b.purchased) return a.purchased ? 1 : -1;
+    const doneA = !!(a.purchased || a.received), doneB = !!(b.purchased || b.received);
+    if (doneA !== doneB) return doneA ? 1 : -1;
 
     switch (sortOrder) {
       case 'oldest':
@@ -418,7 +474,7 @@ storeSelect.addEventListener('change', () => {
 
 function buildItemCard(item) {
   const card = document.createElement('div');
-  card.className = 'item-card' + (item.purchased ? ' purchased' : '');
+  card.className = 'item-card' + ((item.purchased || item.received) ? ' purchased' : '');
   card.addEventListener('click', () => openItemModal(item));
 
   const mediaWrap = document.createElement('div');
@@ -499,6 +555,14 @@ function buildItemCard(item) {
   }
 
   body.appendChild(meta);
+
+  if (item.received) {
+    const gift = document.createElement('p');
+    gift.className = 'item-card-gift';
+    gift.textContent = item.receivedFrom ? `\ud83c\udf81 From ${item.receivedFrom}` : '\ud83c\udf81 Received as a gift';
+    body.appendChild(gift);
+  }
+
   card.appendChild(body);
   return card;
 }
@@ -645,13 +709,33 @@ function renderPriceHistoryList(entries) {
   });
 }
 
+// Calls the "gifts" server function (Drop 4). Throws on failure.
+async function callGifts(action, payload) {
+  const token = await currentUser.getIdToken();
+  const res = await fetch('/.netlify/functions/gifts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ action, ...payload })
+  });
+  let data = {};
+  try { data = await res.json(); } catch (e) { data = { success: false, reason: `status_${res.status}` }; }
+  if (!data.success) {
+    const err = new Error(data.reason || 'request_failed');
+    err.reason = data.reason;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+// "Bought it myself". Goes through the server so anyone who had claimed this
+// item gets a quiet heads-up, without telling you who that was.
 async function togglePurchased(item) {
   try {
-    await db.collection('users').doc(currentUser.uid)
-      .collection('items').doc(item.id)
-      .update({ purchased: !item.purchased });
+    await callGifts('boughtMyself', { itemId: item.id, purchased: !item.purchased });
   } catch (err) {
     console.error('Error toggling purchased:', err);
+    showToast("Couldn't update that", 'Check your connection and try again.');
   }
 }
 
@@ -736,6 +820,60 @@ function formatRelativeDate(date) {
   return `${weeks} weeks ago`;
 }
 
+// ===== Gift status in the item screen (Drop 4) =====
+const giftSection = document.getElementById('gift-section');
+const giftReceivedRow = document.getElementById('gift-received-row');
+const giftReceivedText = document.getElementById('gift-received-text');
+const giftUndoBtn = document.getElementById('gift-undo-btn');
+const giftMarkBtn = document.getElementById('gift-mark-btn');
+const giftForm = document.getElementById('gift-form');
+const giftFromInput = document.getElementById('gift-from-input');
+const giftSaveBtn = document.getElementById('gift-save-btn');
+let giftItemId = null;
+
+function renderGiftSection(item) {
+  giftItemId = item.id;
+  giftSection.classList.remove('hidden');
+  giftForm.classList.add('hidden');
+  giftFromInput.value = '';
+  const received = !!item.received;
+  giftReceivedRow.classList.toggle('hidden', !received);
+  giftMarkBtn.classList.toggle('hidden', received);
+  if (received) {
+    giftReceivedText.textContent = item.receivedFrom ? `\ud83c\udf81 Received from ${item.receivedFrom}` : '\ud83c\udf81 Received as a gift';
+  }
+}
+
+giftMarkBtn.addEventListener('click', () => {
+  giftMarkBtn.classList.add('hidden');
+  giftForm.classList.remove('hidden');
+  setTimeout(() => giftFromInput.focus(), 50);
+});
+
+giftSaveBtn.addEventListener('click', async () => {
+  if (!giftItemId) return;
+  giftSaveBtn.disabled = true;
+  try {
+    const data = await callGifts('markReceived', { itemId: giftItemId, fromName: giftFromInput.value.trim() });
+    renderGiftSection({ id: giftItemId, received: true, receivedFrom: data.from });
+  } catch (err) {
+    showToast("Couldn't save that", 'Check your connection and try again.');
+  } finally {
+    giftSaveBtn.disabled = false;
+  }
+});
+giftFromInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); giftSaveBtn.click(); } });
+
+giftUndoBtn.addEventListener('click', async () => {
+  if (!giftItemId) return;
+  try {
+    await callGifts('unmarkReceived', { itemId: giftItemId });
+    renderGiftSection({ id: giftItemId, received: false });
+  } catch (err) {
+    showToast("Couldn't undo that", 'Check your connection and try again.');
+  }
+});
+
 function openItemModal(item) {
   editingItemId = item ? item.id : null;
 
@@ -758,7 +896,9 @@ function openItemModal(item) {
     checkPriceNowBtn.classList.toggle('hidden', !item.url);
     checkPriceNowBtn.disabled = false;
     checkPriceNowBtn.textContent = 'Check price now';
+    renderGiftSection(item);
   } else {
+    giftSection.classList.add('hidden');
     itemModalHeading.textContent = 'Add a find';
     itemSaveBtn.textContent = 'Save find';
     itemDeleteBtn.style.display = 'none';
@@ -988,8 +1128,8 @@ itemDeleteBtn.addEventListener('click', async () => {
   if (!confirmed) return;
 
   try {
-    await db.collection('users').doc(currentUser.uid)
-      .collection('items').doc(editingItemId).delete();
+    // Through the server, so anyone who claimed it as a gift is told.
+    await callGifts('deleteItem', { itemId: editingItemId });
     closeItemModal();
   } catch (err) {
     console.error('Error deleting item:', err);
@@ -1006,6 +1146,7 @@ function showSharePanel(name) {
   sharePanelList.classList.toggle('hidden', name !== 'list');
   sharePanelCreate.classList.toggle('hidden', name !== 'create');
   sharePanelResult.classList.toggle('hidden', name !== 'result');
+  sharePanelReveal.classList.toggle('hidden', name !== 'reveal');
 }
 
 async function openSharedListsModal() {
@@ -1058,6 +1199,10 @@ async function loadSharedLists() {
       count.textContent = data.eventDate
         ? `${formatEventDate(data.eventDate)} · ${itemsText}`
         : itemsText;
+      const revealReady = data.eventDate && todayPacificYmd() > data.eventDate;
+      if (data.eventDate && !revealReady) {
+        count.textContent += ` · Reveal opens ${formatEventDate(dayAfter(data.eventDate))}`;
+      }
       info.appendChild(name);
       info.appendChild(count);
 
@@ -1076,6 +1221,13 @@ async function loadSharedLists() {
       delBtn.textContent = 'Delete';
       delBtn.addEventListener('click', () => deleteSharedList(doc.id));
 
+      if (revealReady) {
+        const revealBtn = document.createElement('button');
+        revealBtn.className = 'reveal-btn';
+        revealBtn.textContent = data.revealedAt ? 'See gifts' : '\ud83c\udf81 Reveal';
+        revealBtn.addEventListener('click', () => openReveal(doc.id, data.name || 'Untitled list'));
+        actions.appendChild(revealBtn);
+      }
       actions.appendChild(editBtn);
       actions.appendChild(copyBtn);
       actions.appendChild(delBtn);

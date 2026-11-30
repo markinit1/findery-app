@@ -139,6 +139,19 @@
     <p id="price-check-status" class="price-check-status hidden"></p>
     <button type="button" id="check-price-now-btn" class="btn-ghost check-price-btn hidden">Check price now</button>
 
+    <!-- Gift status (only for saved items) -->
+    <div id="gift-section" class="gift-section hidden">
+      <div id="gift-received-row" class="gift-received-row hidden">
+        <span id="gift-received-text"></span>
+        <button type="button" class="link-btn" id="gift-undo-btn">Undo</button>
+      </div>
+      <button type="button" class="btn-ghost gift-mark-btn" id="gift-mark-btn">&#127873; Received as a gift</button>
+      <div id="gift-form" class="gift-form hidden">
+        <input type="text" id="gift-from-input" class="field-input" placeholder="Who gave it? (optional)" maxlength="30">
+        <button type="button" class="btn-primary btn-small" id="gift-save-btn">Save</button>
+      </div>
+    </div>
+
     <div id="price-history-section" class="price-history-section hidden">
       <p class="field-label">Price history</p>
       <div id="price-history-chart" class="price-history-chart"></div>
@@ -239,6 +252,15 @@
       <div class="modal-actions modal-actions-split">
         <button type="button" class="btn-ghost" id="share-create-cancel">Back</button>
         <button type="button" class="btn-primary btn-small" id="share-create-confirm">Create list</button>
+      </div>
+    </div>
+
+    <div id="share-panel-reveal" class="hidden">
+      <h3 id="reveal-heading">Your gifts</h3>
+      <p class="share-result-sub" id="reveal-sub"></p>
+      <ul id="reveal-ul" class="reveal-ul"></ul>
+      <div class="modal-actions">
+        <button type="button" class="btn-primary btn-small" id="reveal-done">Done</button>
       </div>
     </div>
 
