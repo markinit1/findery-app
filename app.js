@@ -485,7 +485,11 @@ function buildItemCard(item) {
     img.className = 'item-card-image';
     img.src = secureImageSrc(item.imageUrl);
     img.alt = item.name;
-    img.onerror = () => { img.replaceWith(buildImagePlaceholder()); };
+    img.onerror = () => {
+      img.onerror = null;
+      img.replaceWith(buildImagePlaceholder());
+      refreshBrokenPhoto(item);
+    };
     mediaWrap.appendChild(img);
   } else {
     mediaWrap.appendChild(buildImagePlaceholder());
@@ -740,6 +744,37 @@ async function togglePurchased(item) {
   } catch (err) {
     console.error('Error toggling purchased:', err);
     showToast("Couldn't update that", 'Check your connection and try again.');
+  }
+}
+
+// Stores sometimes replace their product photos, so a saved photo link stops
+// working. When that happens, read the product page again for a fresh photo
+// and save it (once per item per visit). The price is left alone.
+const photoRefreshTried = new Set();
+async function refreshBrokenPhoto(item) {
+  if (!item || !item.url || !currentUser || photoRefreshTried.has(item.id)) return;
+  photoRefreshTried.add(item.id);
+  try {
+    const res = await fetch('/.netlify/functions/parse-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: item.url })
+    });
+    const data = await res.json();
+    const fresh = data && data.imageUrl ? secureImageSrc(data.imageUrl) : '';
+    if (!fresh || fresh === secureImageSrc(item.imageUrl)) return;
+    // Make sure the new photo actually loads before saving it.
+    const ok = await new Promise(resolve => {
+      const probe = new Image();
+      probe.onload = () => resolve(true);
+      probe.onerror = () => resolve(false);
+      probe.src = fresh;
+      setTimeout(() => resolve(false), 8000);
+    });
+    if (!ok) return;
+    await db.collection('users').doc(currentUser.uid).collection('items').doc(item.id).update({ imageUrl: fresh });
+  } catch (err) {
+    console.warn('Photo refresh skipped:', err.message);
   }
 }
 
