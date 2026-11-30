@@ -107,6 +107,15 @@ function getSignedInToken() {
   });
 }
 
+// ID tokens last an hour; get a fresh one for longer visits.
+async function freshToken() {
+  try {
+    const user = firebase.auth().currentUser;
+    if (user) authToken = await user.getIdToken();
+  } catch (e) { /* keep the old one */ }
+  return authToken;
+}
+
 function authHeaders() {
   return authToken ? { Authorization: `Bearer ${authToken}` } : {};
 }
@@ -298,6 +307,24 @@ function buildShareCard(item) {
     claimBtn._givenBtn = givenBtn;
     body.appendChild(givenBtn);
     updateClaimBtn(claimBtn, claimState[item.id]);
+  }
+
+  // Find it cheaper (Drop 8): signed-in viewers who aren't the owner.
+  if (authToken && !isOwner && item.name) {
+    const cheaperBtn = document.createElement('button');
+    cheaperBtn.type = 'button';
+    cheaperBtn.className = 'talk-link cheaper-link';
+    cheaperBtn.textContent = '\u{1F50D} Find it cheaper';
+    cheaperBtn.addEventListener('click', () => {
+      window.FinderyBetterPrice.open({
+        itemId: item.id,
+        shareId,
+        itemName: item.name,
+        itemUrl: item.url || '',
+        getToken: freshToken
+      });
+    });
+    body.appendChild(cheaperBtn);
   }
 
   const talkBtn = document.createElement('button');

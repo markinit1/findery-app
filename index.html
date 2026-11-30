@@ -140,7 +140,10 @@
     <button type="button" id="check-price-now-btn" class="btn-ghost check-price-btn hidden">Check price now</button>
 
     <!-- Send this find to a friend or someone in your circles (saved items only) -->
-    <button type="button" class="btn-ghost send-to-btn hidden" id="send-to-btn">&#128228; Send to&hellip;</button>
+    <div class="item-extra-actions">
+      <button type="button" class="btn-ghost send-to-btn hidden" id="better-price-btn">&#128269; Find a better price</button>
+      <button type="button" class="btn-ghost send-to-btn hidden" id="send-to-btn">&#128228; Send to&hellip;</button>
+    </div>
 
     <!-- Gift status (only for saved items) -->
     <div id="gift-section" class="gift-section hidden">
@@ -313,6 +316,7 @@
 </div>
 
 <script src="theme-decor.js"></script>
+<script src="better-price-ui.js"></script>
 <script src="app.js"></script>
 <script src="circles-ui.js"></script>
 </body>

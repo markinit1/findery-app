@@ -893,6 +893,37 @@ sendToBtn.addEventListener('click', () => {
   window.FinderyCircles.openSendItem({ id: item.id, name: item.name || 'this find' });
 });
 
+// ===== Find a better price (Drop 8) =====
+const betterPriceBtn = document.getElementById('better-price-btn');
+
+// Record a new price the same way "Check price now" does.
+async function recordNewPrice(itemId, newPrice, extra) {
+  const itemRef = db.collection('users').doc(currentUser.uid).collection('items').doc(itemId);
+  const current = allItems.find(i => i.id === itemId) || {};
+  const now = firebase.firestore.FieldValue.serverTimestamp();
+  const oldPrice = typeof current.price === 'number' ? current.price : null;
+  if (oldPrice !== newPrice) {
+    await itemRef.collection('priceHistory').add({ price: newPrice, previousPrice: oldPrice, checkedAt: now });
+  }
+  await itemRef.update({ price: newPrice, previousPrice: oldPrice, priceCheckedAt: now, ...extra });
+}
+
+betterPriceBtn.addEventListener('click', () => {
+  const item = allItems.find(i => i.id === editingItemId);
+  if (!item || !window.FinderyBetterPrice) return;
+  const itemId = item.id;
+  closeItemModal();
+  window.FinderyBetterPrice.open({
+    itemId,
+    itemName: item.name || 'This item',
+    itemUrl: item.url || '',
+    allowKeySetup: true,
+    getToken: () => currentUser.getIdToken(),
+    onTrack: (r) => recordNewPrice(itemId, r.price, { url: r.url, store: r.store, priceCheckStatus: r.confirmed ? 'ok' : null }),
+    onUpdatePrice: (r) => recordNewPrice(itemId, r.price, { priceCheckStatus: r.confirmed ? 'ok' : null })
+  });
+});
+
 // ===== Questions people asked about your item (Drop 6) =====
 const itemQuestions = document.getElementById('item-questions');
 const itemQuestionsList = document.getElementById('item-questions-list');
@@ -1014,9 +1045,11 @@ function openItemModal(item) {
     renderGiftSection(item);
     loadItemQuestions(item.id);
     sendToBtn.classList.remove('hidden');
+    betterPriceBtn.classList.remove('hidden');
   } else {
     itemQuestions.classList.add('hidden');
     sendToBtn.classList.add('hidden');
+    betterPriceBtn.classList.add('hidden');
     giftSection.classList.add('hidden');
     itemModalHeading.textContent = 'Add a find';
     itemSaveBtn.textContent = 'Save find';
