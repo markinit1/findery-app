@@ -48,6 +48,11 @@ const shareListDateInput = document.getElementById('share-list-date');
 const shareListDateClear = document.getElementById('share-list-date-clear');
 const shareCreateHeading = document.getElementById('share-create-heading');
 let editingShareId = null; // null = creating a new list; otherwise the list being edited
+const shareWithSection = document.getElementById('share-with-section');
+const shareWithCircles = document.getElementById('share-with-circles');
+const shareOccasionTags = document.getElementById('share-occasion-tags');
+// Occasions this list belongs to while the editor is open ("circleId/occasionId").
+let editorOccasionRefs = [];
 const shareItemChecklist = document.getElementById('share-item-checklist');
 const shareCreateCancel = document.getElementById('share-create-cancel');
 const shareCreateConfirm = document.getElementById('share-create-confirm');
@@ -181,11 +186,13 @@ auth.onAuthStateChanged(async (user) => {
     await loadUserCategories();
     startItemsListener();
     refreshNotifBtnState();
+    if (window.FinderyCircles) window.FinderyCircles.onSignedIn();
   } else {
     appShell.classList.add('hidden');
     authScreen.classList.remove('hidden');
     if (itemsUnsubscribe) { itemsUnsubscribe(); itemsUnsubscribe = null; }
     allItems = [];
+    if (window.FinderyCircles) window.FinderyCircles.onSignedOut();
   }
 });
 
@@ -1129,15 +1136,58 @@ shareListDateClear.addEventListener('click', () => {
   updateDateClearBtn();
 });
 
-// existingList: null to create a new list, or { id, name, eventDate, itemIds } to edit one.
-function openCreateSharePanel(existingList) {
+// "Share with circles" checkboxes, plus tags for any occasions the list is in.
+function renderShareWith(checkedCircleIds) {
+  const circles = window.FinderyCircles ? window.FinderyCircles.getCircles() : [];
+  const esc = window.FinderyCircles ? window.FinderyCircles.esc : (x) => x;
+  shareWithSection.classList.toggle('hidden', circles.length === 0 && editorOccasionRefs.length === 0);
+  shareWithCircles.innerHTML = circles.map(c => `
+    <label class="share-with-row">
+      <input type="checkbox" value="${esc(c.id)}" ${checkedCircleIds.includes(c.id) ? 'checked' : ''}>
+      <span>${esc(c.name)}</span>
+    </label>`).join('');
+  renderOccasionTags();
+}
+
+async function renderOccasionTags() {
+  shareOccasionTags.innerHTML = '';
+  if (!editorOccasionRefs.length || !window.FinderyCircles) return;
+  const described = await Promise.all(editorOccasionRefs.map(ref => window.FinderyCircles.describeOccasionRef(ref)));
+  shareOccasionTags.innerHTML = '';
+  described.forEach(d => {
+    const tag = document.createElement('span');
+    tag.className = 'occasion-tag';
+    tag.textContent = `Part of ${d.label}`;
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.setAttribute('aria-label', `Remove from ${d.label}`);
+    x.textContent = '×';
+    x.addEventListener('click', () => {
+      editorOccasionRefs = editorOccasionRefs.filter(r => r !== d.ref);
+      renderOccasionTags();
+    });
+    tag.appendChild(x);
+    shareOccasionTags.appendChild(tag);
+  });
+}
+
+// existingList: null to create a new list, or { id, name, eventDate, itemIds, circleIds, occasionRefs } to edit one.
+// prefill (new lists only): { name, eventDate, circleId, occasionRef } when made from an occasion.
+function openCreateSharePanel(existingList, prefill) {
   const list = existingList && existingList.id ? existingList : null;
+  const pre = !list && prefill ? prefill : null;
   editingShareId = list ? list.id : null;
 
   shareCreateHeading.textContent = list ? 'Edit list' : 'New shared list';
   shareCreateConfirm.textContent = list ? 'Save changes' : 'Create list';
-  shareListNameInput.value = list ? (list.name || '') : '';
-  shareListDateInput.value = list && list.eventDate ? list.eventDate : '';
+  shareListNameInput.value = list ? (list.name || '') : (pre && pre.name ? pre.name : '');
+  shareListDateInput.value = list && list.eventDate ? list.eventDate : (pre && pre.eventDate ? pre.eventDate : '');
+
+  editorOccasionRefs = list && Array.isArray(list.occasionRefs) ? list.occasionRefs.slice()
+    : (pre && pre.occasionRef ? [pre.occasionRef] : []);
+  const startingCircles = list && Array.isArray(list.circleIds) ? list.circleIds
+    : (pre && pre.circleId ? [pre.circleId] : []);
+  renderShareWith(startingCircles);
   updateDateClearBtn();
   shareItemChecklist.innerHTML = '';
 
@@ -1183,12 +1233,24 @@ async function createSharedList() {
 
   const eventDate = shareListDateInput.value || null; // "YYYY-MM-DD" or null
 
+  // Circles ticked in the editor. A list in an occasion is always shared with
+  // that occasion's circle; unticking the circle takes it out of the occasion.
+  const tickedCircles = Array.from(shareWithCircles.querySelectorAll('input[type="checkbox"]:checked')).map(cb => cb.value);
+  const shownCircles = Array.from(shareWithCircles.querySelectorAll('input[type="checkbox"]')).map(cb => cb.value);
+  const occasionRefs = editorOccasionRefs.filter(ref => {
+    const circleId = ref.split('/')[0];
+    return !shownCircles.includes(circleId) || tickedCircles.includes(circleId);
+  });
+  const circleIds = Array.from(new Set([...tickedCircles, ...occasionRefs.map(r => r.split('/')[0])]));
+
   shareCreateConfirm.disabled = true;
   try {
     if (editingShareId) {
       await db.collection('sharedLists').doc(editingShareId).update({
         name,
         eventDate,
+        circleIds,
+        occasionRefs,
         itemIds: checkedIds,
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       });
@@ -1203,6 +1265,8 @@ async function createSharedList() {
       ownerId: currentUser.uid,
       name,
       eventDate,
+      circleIds,
+      occasionRefs,
       itemIds: checkedIds,
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });

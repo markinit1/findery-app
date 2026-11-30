@@ -38,6 +38,7 @@
     </div>
     <h2 class="auth-heading">Findery</h2>
     <p class="auth-sub" id="auth-sub">Sign in to your collection</p>
+    <p class="auth-join-note hidden" id="auth-join-note">You've been invited to a Findery circle. Sign in or create an account to join.</p>
 
     <form id="auth-form" class="auth-form">
       <label class="field-label" for="email">Email</label>
@@ -71,6 +72,9 @@
       <div class="header-actions">
         <button id="notif-btn" class="icon-btn" title="Price drop alerts" aria-label="Price drop alerts">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </button>
+        <button id="circles-btn" class="icon-btn" title="Circles" aria-label="Circles">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         </button>
         <button id="share-lists-btn" class="icon-btn" title="Shared lists" aria-label="Shared lists">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="10.5" x2="15.4" y2="6.5"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/></svg>
@@ -223,6 +227,12 @@
       </div>
       <p class="share-date-hint">Like Christmas or a birthday. Leave it blank for an anytime list.</p>
 
+      <div id="share-with-section" class="hidden">
+        <p class="field-label" style="margin-top:14px;">Share with circles</p>
+        <div id="share-with-circles" class="share-with-circles"></div>
+        <div id="share-occasion-tags" class="share-occasion-tags"></div>
+      </div>
+
       <p class="field-label" style="margin-top:16px;">Select items to include</p>
       <ul id="share-item-checklist" class="share-item-checklist"></ul>
 
@@ -252,6 +262,28 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-messaging-compat.js"></script>
+<!-- ===== YOUR NAME MODAL ===== -->
+<div id="name-modal" class="modal-overlay hidden">
+  <div class="modal-card">
+    <h3>What should your family call you?</h3>
+    <p class="share-result-sub">This is the name people in your circles will see.</p>
+    <input type="text" id="name-input" class="field-input" placeholder="Mark" maxlength="30" autocomplete="given-name">
+    <p id="name-error" class="auth-error hidden"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn-primary btn-small" id="name-save">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== CIRCLES MODAL (content rendered by circles-ui.js) ===== -->
+<div id="circles-modal" class="modal-overlay hidden">
+  <div class="modal-card circles-modal-card" id="circles-card">
+    <div id="circles-body"></div>
+  </div>
+</div>
+
+<script src="theme-decor.js"></script>
 <script src="app.js"></script>
+<script src="circles-ui.js"></script>
 </body>
 </html>

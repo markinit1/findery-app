@@ -1,0 +1,57 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Master copy of Findery's database rules. The live rules are pasted into
+    // the Firebase console (Firestore Database > Rules) from this file.
+    //
+    // Pattern: anything spoiler-sensitive or involving other people's data
+    // (claims, other members' lists and items, circle changes) can't be
+    // touched from the app at all. It goes through the Netlify functions,
+    // which use admin credentials and check who's asking.
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Each user can only read/write their own user document
+    // and anything nested under it (items, price history, ...).
+    match /users/{userId} {
+      allow read, write: if signedIn() && request.auth.uid == userId;
+
+      match /{document=**} {
+        allow read, write: if signedIn() && request.auth.uid == userId;
+      }
+    }
+
+    // Shared lists: only the owner can create/read/update/delete their own
+    // lists through the app, and a list's owner can never be changed.
+    // Public share-link visitors and circle members never read this
+    // directly; they go through Netlify functions instead.
+    match /sharedLists/{shareId} {
+      allow create: if signedIn() && request.auth.uid == request.resource.data.ownerId;
+      allow read, delete: if signedIn() && request.auth.uid == resource.data.ownerId;
+      allow update: if signedIn()
+        && request.auth.uid == resource.data.ownerId
+        && request.resource.data.ownerId == resource.data.ownerId;
+    }
+
+    // Circles: members can read their own circles and occasions.
+    // All changes (create, join, leave, invites, occasions) go through the
+    // "circles" Netlify function.
+    match /circles/{circleId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
+      allow write: if false;
+
+      match /occasions/{occasionId} {
+        allow read: if signedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/circles/$(circleId)).data.memberIds;
+        allow write: if false;
+      }
+    }
+
+    // sharedListClaims intentionally has no rules here at all: it's
+    // unreachable from the app (default deny) and only ever read/written by
+    // the admin-backed Netlify functions.
+  }
+}

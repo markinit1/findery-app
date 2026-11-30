@@ -8,6 +8,9 @@ const shareOwnerBanner = document.getElementById('share-owner-banner');
 const shareLoading = document.getElementById('share-loading');
 const shareError = document.getElementById('share-error');
 const shareGrid = document.getElementById('share-grid');
+const sharePage = document.getElementById('share-page');
+const sharePageHeader = document.getElementById('share-page-header');
+const sharePageBack = document.getElementById('share-page-back');
 
 let claimState = {};
 let isOwner = false;
@@ -56,39 +59,68 @@ function authHeaders() {
 
 async function init() {
   if (!shareId) {
-    showError();
+    showError('no list id in the link');
     return;
   }
 
+  // Tracks which step we're on, so an error message can say where it failed.
+  let stage = 'checking sign-in';
   try {
     authToken = await getSignedInToken();
 
+    stage = 'loading the list';
     const [listRes, claimsRes] = await Promise.all([
       fetch(`/.netlify/functions/get-shared-list?id=${encodeURIComponent(shareId)}`, { headers: authHeaders() }),
       fetch(`/.netlify/functions/get-shared-list-claims?id=${encodeURIComponent(shareId)}`, { headers: authHeaders() })
     ]);
 
+    stage = `reading the list (status ${listRes.status})`;
     const listData = await listRes.json();
+    stage = `reading claims (status ${claimsRes.status})`;
     const claimsData = await claimsRes.json();
 
     if (!listData.success) {
-      showError();
+      showError(`server said: ${listData.reason || 'unknown'}`);
       return;
     }
 
+    stage = 'showing the list';
+    showBackLink();
     isOwner = !!listData.isOwner;
     claimState = (!isOwner && claimsData.success) ? (claimsData.claims || {}) : {};
     render(listData.listName, listData.eventDate, listData.items);
+    applyTheme(listData.theme);
   } catch (err) {
     console.error('Error loading shared list:', err);
-    showError();
+    showError(`${stage}: ${err && err.message ? err.message : err}`);
   }
 }
 
-function showError() {
+// Signed-in Findery users (e.g. family opening a list from a circle) get a
+// way back into the app. Visitors from a public link don't need one.
+function showBackLink() {
+  if (authToken && sharePageBack) sharePageBack.classList.remove('hidden');
+}
+
+function applyTheme(theme) {
+  if (!window.FinderyDecor || !theme || theme === 'classic') return;
+  if (theme === 'christmas') sharePage.classList.add('has-snow');
+  window.FinderyDecor.decorate(sharePageHeader, theme, { snowHost: sharePage });
+}
+
+function showError(detail) {
   shareLoading.classList.add('hidden');
   shareError.classList.remove('hidden');
   shareListTitle.textContent = 'List not found';
+  // Small diagnostic line so a failure can be reported precisely.
+  if (detail) {
+    const info = document.createElement('p');
+    info.className = 'share-status';
+    info.style.fontSize = '0.75rem';
+    info.style.paddingTop = '0';
+    info.textContent = `Details: ${detail}`;
+    shareError.insertAdjacentElement('afterend', info);
+  }
 }
 
 // "2026-12-25" -> "December 25, 2026", without time-zone day shifts.
@@ -135,7 +167,7 @@ function buildShareCard(item) {
   img.className = 'share-card-image';
   img.src = item.imageUrl || 'icons/icon-96.png';
   img.alt = item.name;
-  img.onerror = () => { img.src = 'icons/icon-96.png'; };
+  img.onerror = () => { img.onerror = null; img.src = 'icons/icon-96.png'; };
   card.appendChild(img);
 
   const body = document.createElement('div');

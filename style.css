@@ -1066,3 +1066,258 @@ input {
     animation: none !important;
   }
 }
+
+/* ============ FESTIVE THEMES (occasions) ============ */
+.theme-christmas, .theme-birthday { position: relative; }
+.theme-christmas { padding-bottom: 62px !important; }
+.theme-birthday { padding-bottom: 44px !important; }
+
+.decor-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  line-height: 0;
+}
+.decor-svg { display: block; overflow: visible; }
+
+.decor-bulb { animation: decor-twinkle 2.6s ease-in-out infinite; }
+@keyframes decor-twinkle { 50% { opacity: 0.55; } }
+
+.decor-snow {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.decor-snow span {
+  position: absolute;
+  top: -16px;
+  color: #FFFFFF;
+  text-shadow: 0 0 2px rgba(74, 46, 28, 0.25);
+  animation-name: decor-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes decor-fall {
+  to { transform: translateY(110vh) rotate(200deg); }
+}
+
+.decor-snow-toggle {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: rgba(250, 243, 231, 0.16);
+  border: 1px solid rgba(232, 193, 88, 0.45);
+  color: var(--brass-pale);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  z-index: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .decor-bulb, .decor-snow span { animation: none !important; }
+  .decor-snow { display: none; }
+}
+
+/* Share page when its list belongs to a themed occasion */
+.share-page.has-snow { position: relative; }
+.share-page.has-snow .decor-snow { position: fixed; }
+.share-page .share-content { position: relative; z-index: 1; }
+.share-page-header.theme-christmas {
+  background: var(--walnut-dark);
+  border-bottom: none;
+}
+.share-page-header.theme-christmas h1 { color: var(--cream-light); }
+.share-page-header.theme-christmas .share-page-date { color: var(--brass-light); }
+.share-page-header.theme-christmas .share-page-sub,
+.share-page-header.theme-christmas .share-page-back { color: rgba(250, 243, 231, 0.8); }
+.share-page-header { position: relative; }
+.share-page-back {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--walnut);
+  text-decoration: none;
+  z-index: 2;
+}
+
+/* ============ CIRCLES ============ */
+.auth-join-note {
+  background: var(--glass);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  color: var(--walnut-dark);
+  margin: 0 0 14px;
+}
+
+.circles-modal-card {
+  max-width: 420px;
+  max-height: 88vh;
+  overflow-y: auto;
+  position: relative;
+}
+.circles-modal-card > #circles-body { position: relative; z-index: 1; }
+.circles-modal-card.has-snow .decor-snow { z-index: 2; }
+
+.circles-status { color: var(--ink-soft); text-align: center; padding: 24px 0; margin: 0; }
+.circles-empty { color: var(--ink-soft); font-size: 0.86rem; margin: 4px 0 10px; }
+.circles-section-label { margin-top: 20px !important; }
+
+.circles-ul { list-style: none; margin: 6px 0 10px; padding: 0; }
+.circles-ul li { border-bottom: 1px solid rgba(139, 90, 52, 0.1); }
+.circles-ul li:last-child { border-bottom: none; }
+
+.circle-row, .occasion-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 11px 2px;
+  text-align: left;
+  text-decoration: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.circle-row-name { font-weight: 600; font-size: 0.92rem; color: var(--ink); }
+.circle-row-meta { font-size: 0.78rem; color: var(--ink-soft); white-space: nowrap; }
+
+.occasion-row-christmas .circle-row-name::before { content: '\2744\FE0E  '; color: #2F6B45; }
+.occasion-row-birthday .circle-row-name::before { content: '\2726  '; color: var(--brass); }
+
+.circles-myname { font-size: 0.82rem; color: var(--ink-soft); margin: 12px 0 0; }
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--brass);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.back-link {
+  background: none;
+  border: none;
+  padding: 0 0 8px;
+  color: var(--walnut-light);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.member-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; }
+.member-chip {
+  background: var(--cream);
+  border: 1px solid rgba(139, 90, 52, 0.18);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.78rem;
+  color: var(--walnut-dark);
+}
+
+.invite-box {
+  background: var(--cream-light);
+  border: 1px solid rgba(139, 90, 52, 0.14);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+}
+.invite-box .share-link-row { margin: 8px 0 6px; }
+.invite-actions { display: flex; gap: 16px; font-size: 0.82rem; }
+
+.btn-start-occasion { padding-left: 0; }
+.btn-danger-text { color: var(--maroon) !important; }
+
+/* Occasion page inside the circles modal */
+.occasion-hero {
+  background: var(--walnut-dark);
+  border-radius: var(--radius-md);
+  padding: 16px 16px 18px;
+  margin: 2px 0 14px;
+  overflow: hidden;
+}
+.occasion-hero-circle { margin: 0; color: var(--brass-pale); font-size: 0.72rem; letter-spacing: 0.4px; }
+.occasion-hero-name {
+  margin: 2px 0 0;
+  color: var(--cream-light);
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 600;
+}
+.occasion-hero-date { margin: 2px 0 0; color: var(--brass-light); font-size: 0.82rem; }
+.occasion-hero .decor-snow-toggle { top: 8px; right: 8px; }
+
+.occasion-lists { display: flex; flex-direction: column; gap: 8px; }
+.occasion-list-row {
+  background: var(--cream-light);
+  border: 1px solid rgba(139, 90, 52, 0.18);
+  border-radius: var(--radius-sm);
+  padding: 11px 12px;
+}
+.occasion-missing {
+  border: 1.5px dashed rgba(139, 90, 52, 0.3);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.occasion-missing-me { border-color: var(--brass-light); color: var(--walnut); font-weight: 600; }
+.occasion-hint { text-align: center; margin-top: 12px !important; }
+
+.pick-list {
+  border: 1px solid rgba(139, 90, 52, 0.15);
+  border-radius: var(--radius-sm);
+  margin: 6px 0 14px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(139, 90, 52, 0.08);
+  cursor: pointer;
+}
+.pick-row:last-child { border-bottom: none; }
+.pick-row > span { display: flex; flex-direction: column; }
+.add-list-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+
+/* List editor: share with circles */
+.share-with-circles { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.share-with-row { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+.share-occasion-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.occasion-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--glass);
+  border-radius: 999px;
+  padding: 3px 4px 3px 10px;
+  font-size: 0.76rem;
+  color: var(--walnut-dark);
+}
+.occasion-tag button {
+  background: none;
+  border: none;
+  font-size: 1rem;
+  line-height: 1;
+  color: var(--walnut);
+  padding: 0 4px;
+  cursor: pointer;
+}
+.occasion-hero { position: relative; }
+.occasion-hero > p { position: relative; z-index: 1; }
+.occasion-hero .decor-snow span { animation-name: decor-fall-short; }
+@keyframes decor-fall-short { to { transform: translateY(220px) rotate(200deg); } }

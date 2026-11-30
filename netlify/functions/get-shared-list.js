@@ -48,11 +48,26 @@ exports.handler = async (event) => {
     const viewerUid = await getViewerUid(event);
     const isOwner = !!viewerUid && viewerUid === ownerId;
 
+    // If this list is part of an occasion (e.g. "Christmas 2026"), pass along
+    // that occasion's decoration theme so the share page can match it.
+    let theme = 'classic';
+    const occasionRefs = Array.isArray(listData.occasionRefs) ? listData.occasionRefs : [];
+    for (const ref of occasionRefs.slice(0, 5)) {
+      const parts = typeof ref === 'string' ? ref.split('/') : [];
+      if (parts.length !== 2 || !parts[0] || !parts[1]) continue;
+      const occ = await db.collection('circles').doc(parts[0]).collection('occasions').doc(parts[1]).get();
+      if (occ.exists && occ.data().theme && occ.data().theme !== 'classic') {
+        theme = occ.data().theme;
+        break;
+      }
+    }
+
     return respond(200, {
       success: true,
       listName: listData.name || 'Wishlist',
       eventDate: typeof listData.eventDate === 'string' ? listData.eventDate : null,
       isOwner,
+      theme,
       items
     });
   } catch (err) {

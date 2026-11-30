@@ -19,13 +19,15 @@ firebase.initializeApp({
 // would show every price-drop alert twice.
 firebase.messaging();
 
-const CACHE_NAME = 'findery-shell-v18';
+const CACHE_NAME = 'findery-shell-v19';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/style.css',
   '/app.js',
   '/manifest.json',
+  '/theme-decor.js',
+  '/circles-ui.js',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/splash.png'
@@ -47,26 +49,44 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network-first everywhere: always try to get the freshest file when online,
-// and only fall back to the cached copy if the network request fails
-// (offline, or a flaky connection). This avoids serving stale app files
-// after a deploy — the tradeoff is it relies on the network when available,
-// but for an app that's actively being updated that's the right tradeoff.
+// Network-first for the app's own files, always checking with the server
+// ("no-cache" = revalidate, which is cheap when nothing changed) so a new
+// deploy shows up right away instead of a stale copy. The saved copy is only
+// used when offline.
+//
+// Server answers (/.netlify/functions/...) and anything that isn't a plain
+// GET to this site are never intercepted or saved: they can contain other
+// people's list data and claims, and must always be fresh.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/.netlify/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() => caches.match('/index.html'))
+      fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' })
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request).then(r => r || caches.match('/index.html')))
     );
     return;
   }
 
   event.respondWith(
-    fetch(request)
+    fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' })
       .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+        }
         return response;
       })
       .catch(() => caches.match(request))
