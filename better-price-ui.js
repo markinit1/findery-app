@@ -170,10 +170,15 @@ window.FinderyBetterPrice = (function () {
 
   function renderIntro(message) {
     const canSearch = status && (status.hasOwnKey || status.sharedAvailable);
+    if (!message && status && !canSearch) {
+      message = opts.allowKeySetup
+        ? 'Free searches aren\u2019t turned on right now. Add your own Claude key below to search.'
+        : 'Price search isn\u2019t available right now. Try again later.';
+    }
     frame(`
       ${message ? `<p class="bp-error">${esc(message)}</p>` : ''}
       <p class="bp-text">Claude searches the web for this item at other stores and lists the prices it finds, cheapest first. Findery then checks each link to confirm the price.</p>
-      ${canSearch || opts.allowKeySetup ? `<button type="button" class="btn-primary bp-go" data-act="search" ${canSearch ? '' : 'disabled'}>\u{1F50D} Search prices</button>` : '<p class="bp-error">Price search isn’t set up yet.</p>'}`);
+      ${canSearch ? '<button type="button" class="btn-primary bp-go" data-act="search">\u{1F50D} Search prices</button>' : ''}`);
     const go = sheet.querySelector('[data-act="search"]');
     if (go) go.addEventListener('click', runSearch);
   }
@@ -185,17 +190,17 @@ window.FinderyBetterPrice = (function () {
   function renderResults(search, checking) {
     const results = search.results || [];
     const rows = results.map((r, i) => {
-      const same = opts.itemUrl && sameSite(r.url, opts.itemUrl);
+      const same = r.original || (opts.itemUrl && sameSite(r.url, opts.itemUrl));
       let actions = `<a class="btn-ghost btn-small" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Open</a>`;
-      if (same && opts.onUpdatePrice) actions += `<button type="button" class="btn-primary btn-small" data-update="${i}">Update price</button>`;
-      if (!same && opts.onTrack) actions += `<button type="button" class="link-btn" data-track="${i}">Track this one instead</button>`;
+      if (same && opts.onUpdatePrice && typeof r.price === 'number') actions += `<button type="button" class="btn-primary btn-small" data-update="${i}">Update price</button>`;
+      if (!same && opts.onTrack && typeof r.price === 'number') actions += `<button type="button" class="link-btn" data-track="${i}">Track this one instead</button>`;
       const check = checking && r.confirmed == null
         ? '<span class="bp-tag bp-tag-wait">Checking…</span>'
         : r.confirmed ? '<span class="bp-tag bp-tag-ok">✓ Price confirmed</span>' : '<span class="bp-tag">Price from search</span>';
       return `<li class="bp-row">
         <div class="bp-row-top">
-          <span class="bp-store">${esc(r.store)}${same ? ' <span class="bp-here">(where you found it)</span>' : ''}</span>
-          <span class="bp-price">${money(r.price)}</span>
+          <span class="bp-store">${esc(r.store)}${same ? ` <span class="bp-here">(${esc(opts.originLabel || 'where you found it')})</span>` : ''}</span>
+          <span class="bp-price">${typeof r.price === 'number' ? money(r.price) : '\u2014'}</span>
         </div>
         ${r.title ? `<p class="bp-title">${esc(r.title)}</p>` : ''}
         <div class="bp-tags">
@@ -208,8 +213,8 @@ window.FinderyBetterPrice = (function () {
     }).join('');
     frame(`
       ${results.length
-        ? `${search.summary ? `<p class="bp-text">${esc(search.summary)}</p>` : ''}<ul class="bp-list">${rows}</ul>`
-        : '<p class="bp-text">Claude didn’t find this item at other stores. Try again later, or edit the name to be more specific (brand and model help).</p>'}
+        ? `${search.summary ? `<p class="bp-text">${esc(search.summary)}</p>` : ''}${results.every(r => r.original) ? '<p class="bp-text">Claude didn\u2019t find this item at other stores. Try again later, or make the name more specific (brand and model help).</p>' : ''}<ul class="bp-list">${rows}</ul>`
+        : '<p class="bp-text">Claude didn’t find this item at any stores. Try again later, or edit the name to be more specific (brand and model help).</p>'}
       <p class="bp-small">Searched ${esc(timeAgo(search.searchedAtMs))}. Prices change, so check the store before you buy.
         ${checking ? '' : '<button type="button" class="link-btn" data-act="again">Search again</button>'}</p>`);
     const again = sheet.querySelector('[data-act="again"]');

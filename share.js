@@ -321,6 +321,7 @@ function buildShareCard(item) {
         shareId,
         itemName: item.name,
         itemUrl: item.url || '',
+        originLabel: 'the store on the list',
         getToken: freshToken
       });
     });
