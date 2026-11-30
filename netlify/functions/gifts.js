@@ -125,7 +125,7 @@ exports.handler = async (event) => {
         const iSnap = body.itemId ? await iRef.get() : null;
         if (!iSnap || !iSnap.exists) return respond(404, { success: false, reason: 'item_not_found' });
         const purchased = !!body.purchased;
-        await iRef.update({ purchased });
+        await iRef.update({ purchased, purchasedAt: purchased ? FieldValue.serverTimestamp() : null });
         if (purchased) {
           const claims = (await claimsForItem(db, uid, body.itemId)).filter(c => !c.given && c.claimerUid);
           if (claims.length) {
