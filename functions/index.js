@@ -346,9 +346,11 @@ exports.checkPrices = onSchedule(
   },
   async () => {
     const snapshot = await db.collectionGroup('items').get();
+    // Skip items already bought or received ("Got it"): no need to watch their price.
     const itemsWithUrl = snapshot.docs.filter(doc => {
-      const url = doc.data().url;
-      return typeof url === 'string' && url.trim().length > 0;
+      const d = doc.data();
+      if (d.purchased || d.received) return false;
+      return typeof d.url === 'string' && d.url.trim().length > 0;
     });
 
     console.log(`Checking prices for ${itemsWithUrl.length} item(s).`);
