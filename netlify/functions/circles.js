@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { getDb, admin } = require('./_lib/firebaseAdmin');
 const { getViewerUid } = require('./_lib/viewer');
 const { respond, parseBody, cleanText, cleanTheme, cleanDate } = require('./_lib/http');
+const { sendToUsers } = require('./_lib/push');
 
 // All circle and occasion changes go through here, so the database rules can
 // stay "members may read, nobody may write" for circles from the app itself.
@@ -13,6 +14,7 @@ const { respond, parseBody, cleanText, cleanTheme, cleanDate } = require('./_lib
 //   newInvite     { circleId }                    -> { inviteCode }
 //   startOccasion { circleId, name, date, theme } -> { occasionId }
 //   setName       { name }   (your display name, copied into every circle you're in)
+//   announceLists { listId } (after you add a list to occasions: tells the circle, once per occasion)
 
 const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I lookalikes
 
@@ -124,7 +126,14 @@ exports.handler = async (event) => {
           theme: cleanTheme(body.theme),
           createdBy: uid,
           createdByName: myName,
-          createdAt: FieldValue.serverTimestamp()
+          createdAt: FieldValue.serverTimestamp(),
+          createdAtMs: Date.now()
+        });
+        const circleData = (await ref.get()).data();
+        await sendToUsers(db, (circleData.memberIds || []).filter(m => m !== uid), {
+          title: circleData.name || 'Findery',
+          body: `${myName} started ${name}. Add your list!`,
+          path: `/?circle=${encodeURIComponent(ref.id)}&occasion=${encodeURIComponent(occRef.id)}`
         });
         return respond(200, { success: true, occasionId: occRef.id });
       }
@@ -138,6 +147,36 @@ exports.handler = async (event) => {
         mine.forEach(doc => batch.update(doc.ref, { [`members.${uid}.name`]: name }));
         await batch.commit();
         return respond(200, { success: true, name });
+      }
+
+      case 'announceLists': {
+        if (typeof body.listId !== 'string' || !body.listId) return respond(400, { success: false, reason: 'missing_list' });
+        const listRef = db.collection('sharedLists').doc(body.listId);
+        const listSnap = await listRef.get();
+        if (!listSnap.exists || listSnap.data().ownerId !== uid) {
+          return respond(403, { success: false, reason: 'not_your_list' });
+        }
+        const list = listSnap.data();
+        const announced = Array.isArray(list.announcedRefs) ? list.announcedRefs : [];
+        const fresh = (Array.isArray(list.occasionRefs) ? list.occasionRefs : []).filter(r => !announced.includes(r));
+        const myName = await getDisplayName(db, uid);
+        const done = [];
+        for (const ref of fresh) {
+          const [circleId, occId] = String(ref).split('/');
+          if (!circleId || !occId) continue;
+          const circleSnap = await db.collection('circles').doc(circleId).get();
+          if (!circleSnap.exists || !(circleSnap.data().memberIds || []).includes(uid)) continue;
+          const occSnap = await circleSnap.ref.collection('occasions').doc(occId).get();
+          if (!occSnap.exists) continue;
+          await sendToUsers(db, circleSnap.data().memberIds.filter(m => m !== uid), {
+            title: occSnap.data().name || 'Findery',
+            body: `${myName} added their list.`,
+            path: `/?circle=${encodeURIComponent(circleId)}&occasion=${encodeURIComponent(occId)}`
+          });
+          done.push(ref);
+        }
+        if (done.length) await listRef.update({ announcedRefs: FieldValue.arrayUnion(...done) });
+        return respond(200, { success: true, announced: done.length });
       }
 
       default:

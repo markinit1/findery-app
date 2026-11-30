@@ -37,6 +37,20 @@
 
 <!-- Firebase Auth is only used to tell whether the list's owner is the one
      looking, so their claims can be hidden from them. Visitors never sign in. -->
+<!-- Asked once, the first time a guest (no Findery account) claims something. -->
+<div id="guest-name-sheet" class="modal-overlay hidden">
+  <div class="modal-card">
+    <h3>Who's getting this?</h3>
+    <p class="share-result-sub">Add your name so the rest of the family knows who has it covered. It stays hidden from the person whose list this is.</p>
+    <input type="text" id="guest-name-input" class="field-input" placeholder="Grandma" maxlength="30" autocomplete="given-name">
+    <div class="modal-actions modal-actions-split">
+      <button type="button" class="btn-ghost" id="guest-name-skip">Skip</button>
+      <button type="button" class="btn-primary btn-small" id="guest-name-save">Continue</button>
+    </div>
+  </div>
+</div>
+<div id="share-toast" class="share-toast hidden" role="status"></div>
+
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
 <script src="theme-decor.js"></script>

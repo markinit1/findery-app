@@ -62,12 +62,16 @@ exports.handler = async (event) => {
       }
     }
 
+    const ownerSnap = await db.collection('users').doc(ownerId).get();
+    const ownerName = (ownerSnap.exists && ownerSnap.data().displayName) || null;
+
     return respond(200, {
       success: true,
       listName: listData.name || 'Wishlist',
       eventDate: typeof listData.eventDate === 'string' ? listData.eventDate : null,
       isOwner,
       theme,
+      ownerName,
       items
     });
   } catch (err) {

@@ -19,9 +19,13 @@ window.FinderyCircles = (function () {
   const nameError = document.getElementById('name-error');
   const authJoinNote = document.getElementById('auth-join-note');
 
+  const OPEN_KEY = 'findery-open-occasion';
+
   const state = {
     circles: [],          // [{ id, name, memberCount }]
     myName: null,
+    notifyFamily: true,   // users/{uid}.notifyFamily (alerts for claims and occasions)
+    hasPushToken: false,  // notifications turned on for this account on some device
     overview: null,       // last circle-overview response
     nameResolve: null     // resolves when the name prompt is saved
   };
@@ -231,6 +235,14 @@ window.FinderyCircles = (function () {
         ? `<ul class="circles-ul">${rows}</ul>`
         : `<p class="circles-empty">You're not in any circles yet. Start one, then send the invite link to your family.</p>`}
       <p class="circles-myname">You appear as <strong>${esc(state.myName || '—')}</strong> · <button type="button" class="link-btn" data-act="rename">Change</button></p>
+      <div class="alerts-row">
+        <span class="alerts-row-text">Family alerts
+          <small>${state.hasPushToken
+            ? 'When someone claims a gift, starts an occasion, or adds a list.'
+            : 'Turn on notifications with the bell button first to get these.'}</small>
+        </span>
+        <button type="button" class="switch" role="switch" aria-label="Family alerts" aria-checked="${state.notifyFamily ? 'true' : 'false'}" data-act="alerts"></button>
+      </div>
       <div class="modal-actions modal-actions-split">
         <button type="button" class="btn-ghost" data-act="close">Close</button>
         <button type="button" class="btn-primary btn-small" data-act="new">+ New circle</button>
@@ -240,6 +252,18 @@ window.FinderyCircles = (function () {
       btn.addEventListener('click', () => renderCircle(btn.dataset.circle)));
     circlesBody.querySelector('[data-act="close"]').addEventListener('click', closeModal);
     circlesBody.querySelector('[data-act="new"]').addEventListener('click', renderCreate);
+    const alertsSwitch = circlesBody.querySelector('[data-act="alerts"]');
+    alertsSwitch.addEventListener('click', async () => {
+      const next = !state.notifyFamily;
+      alertsSwitch.setAttribute('aria-checked', next ? 'true' : 'false');
+      try {
+        await db.collection('users').doc(currentUser.uid).set({ notifyFamily: next }, { merge: true });
+        state.notifyFamily = next;
+      } catch (err) {
+        alertsSwitch.setAttribute('aria-checked', state.notifyFamily ? 'true' : 'false');
+        showToast("Couldn't change that setting", 'Check your connection and try again.');
+      }
+    });
     circlesBody.querySelector('[data-act="rename"]').addEventListener('click', async () => {
       await askForName(false);
       renderList();
@@ -480,7 +504,7 @@ window.FinderyCircles = (function () {
         <p class="occasion-hero-date">${esc(subtitle)}</p>
       </div>
       <div class="occasion-lists">${rows}</div>
-      <p class="share-date-hint occasion-hint">Tap a list to see it. Claiming gifts comes in the next update.</p>
+      <p class="share-date-hint occasion-hint">Tap someone's list to see it and claim gifts. Claims stay hidden from the person whose list it is.</p>
       <div class="modal-actions modal-actions-split">
         <button type="button" class="btn-ghost" data-act="close">Close</button>
         <button type="button" class="btn-primary btn-small" data-act="add">${withList.has(me && me.uid) ? 'Add another list' : 'Add my list'}</button>
@@ -543,6 +567,7 @@ window.FinderyCircles = (function () {
           };
           if (!list.eventDate && occ.date) update.eventDate = occ.date;
           await db.collection('sharedLists').doc(list.id).update(update);
+          announceLists(list.id);
           await fetchOverview(circleId);
           renderOccasion(circleId, occ.id, true);
         } catch (err) {
@@ -567,17 +592,52 @@ window.FinderyCircles = (function () {
     });
   }
 
+  // Tell the circle a list was added to an occasion (the server sends each
+  // announcement once). Fire-and-forget: it never blocks the screen.
+  function announceLists(listId) {
+    if (!currentUser || !listId) return;
+    api('circles', { body: { action: 'announceLists', listId } }).catch(err =>
+      console.warn('announceLists failed:', err.message));
+  }
+
+  // Notifications link to /?circle=...&occasion=... to open that occasion.
+  function captureOccasionLink() {
+    const params = new URLSearchParams(window.location.search);
+    const circle = params.get('circle');
+    const occasion = params.get('occasion');
+    if (circle && occasion) {
+      try { sessionStorage.setItem(OPEN_KEY, JSON.stringify({ circle, occasion })); } catch (e) { /* ignore */ }
+      params.delete('circle');
+      params.delete('occasion');
+      const rest = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+    }
+  }
+
+  async function openPendingOccasion() {
+    let target = null;
+    try { target = JSON.parse(sessionStorage.getItem(OPEN_KEY) || 'null'); } catch (e) { target = null; }
+    if (!target) return;
+    try { sessionStorage.removeItem(OPEN_KEY); } catch (e) { /* ignore */ }
+    openModal();
+    await renderOccasion(target.circle, target.occasion);
+  }
+
   // ---------- hooks used by app.js ----------
   async function onSignedIn() {
     try {
       const userDoc = await db.collection('users').doc(currentUser.uid).get();
-      state.myName = (userDoc.exists && userDoc.data().displayName) || null;
+      const u = userDoc.exists ? userDoc.data() : {};
+      state.myName = u.displayName || null;
+      state.notifyFamily = u.notifyFamily !== false;
+      state.hasPushToken = !!u.fcmToken;
     } catch (err) {
       state.myName = null;
     }
     if (!state.myName) await askForName(true);
     await loadMyCircles();
     await handlePendingJoin();
+    await openPendingOccasion();
   }
 
   function onSignedOut() {
@@ -609,8 +669,10 @@ window.FinderyCircles = (function () {
   circlesModal.addEventListener('click', (e) => { if (e.target === circlesModal) closeModal(); });
 
   capturePendingJoin();
+  captureOccasionLink();
 
   return {
+    announceLists,
     onSignedIn,
     onSignedOut,
     getCircles: () => state.circles.slice(),

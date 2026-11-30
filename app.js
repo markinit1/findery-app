@@ -1254,7 +1254,9 @@ async function createSharedList() {
         itemIds: checkedIds,
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       });
+      const savedId = editingShareId;
       editingShareId = null;
+      if (occasionRefs.length && window.FinderyCircles) window.FinderyCircles.announceLists(savedId);
       showSharePanel('list');
       await loadSharedLists();
       return;
@@ -1271,6 +1273,7 @@ async function createSharedList() {
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
 
+    if (occasionRefs.length && window.FinderyCircles) window.FinderyCircles.announceLists(newDocRef.id);
     shareResultLink.value = buildShareUrl(newDocRef.id);
     showSharePanel('result');
   } catch (err) {
