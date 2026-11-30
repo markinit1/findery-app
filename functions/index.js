@@ -7,9 +7,6 @@ const db = admin.firestore();
 const cheerio = require('cheerio');
 
 // ===== Price reader =====
-// Same logic as netlify/functions/_lib/priceParser.js in the app (keep the
-// two in sync). It lives inside this file so the Cloud Function is a single
-// file that can be pasted into the Google Cloud console.
 const SALE_CLASS = /(sale|now|current|promo|discount|special|final|reduced|offer)[-_ ]?price|price[-_ ]?(sale|now|current|promo|discount|special|final|reduced)|sale-?price|now-?price/i;
 const OLD_PRICE_SELECTORS = [
   's', 'del', 'strike',
@@ -51,6 +48,50 @@ function pricesInText(text) {
   return out;
 }
 
+let pageUrlForLd = '';
+
+// Choose the price for the variant being viewed:
+//  1. the variant named in the link (?variant=123), or whose URL/color matches the page;
+//  2. otherwise the most common in-stock price (a sale on every size shows here);
+//  3. ties go to the first-listed offer (usually the default variant).
+// An AggregateOffer on its own still uses its "from" price.
+function pickOffer(offers, pageUrl) {
+  if (!offers.length) return null;
+  const inStock = offers.filter(o => !o.out);
+  const pool = inStock.length ? inStock : offers;
+  const distinct = new Set(pool.map(o => o.price));
+  if (distinct.size === 1) return pool[0].price;
+
+  let url = null;
+  try { url = new URL(pageUrl); } catch (e) { url = null; }
+  if (url) {
+    const variantId = url.searchParams.get('variant');
+    if (variantId) {
+      const hit = offers.find(o => o.url.includes(variantId) || o.sku === variantId);
+      if (hit) return hit.price;
+    }
+    const path = url.pathname.replace(/\/$/, '').toLowerCase();
+    const lastSeg = path.split('/').pop();
+    const byUrl = pool.filter(o => {
+      try { return o.url && new URL(o.url, url).pathname.replace(/\/$/, '').toLowerCase() === path; } catch (e) { return false; }
+    });
+    const matches = byUrl.length ? byUrl : pool.filter(o => o.color && lastSeg && o.color.replace(/\s+/g, '-') === lastSeg);
+    if (matches.length) return mostCommon(matches);
+  }
+  return mostCommon(pool);
+}
+
+function mostCommon(list) {
+  const counts = new Map();
+  list.forEach(o => counts.set(o.price, (counts.get(o.price) || 0) + 1));
+  let best = list[0].price; let bestCount = 0;
+  for (const o of list) {
+    const c = counts.get(o.price);
+    if (c > bestCount) { best = o.price; bestCount = c; }
+  }
+  return best;
+}
+
 function readJsonLd($) {
   const result = { name: null, price: null, imageUrl: null };
   $('script[type="application/ld+json"]').each((_, el) => {
@@ -68,24 +109,40 @@ function readJsonLd($) {
           const img = Array.isArray(node.image) ? node.image[0] : node.image;
           result.imageUrl = typeof img === 'string' ? img : (img && img.url) || null;
         }
-        const offerSources = [];
-        if (node.offers) offerSources.push(...(Array.isArray(node.offers) ? node.offers : [node.offers]));
-        if (Array.isArray(node.hasVariant)) node.hasVariant.forEach(v => v && v.offers && offerSources.push(...(Array.isArray(v.offers) ? v.offers : [v.offers])));
-        const prices = [];
-        for (const o of offerSources) {
-          if (!o) continue;
-          if (o.availability && /OutOfStock|Discontinued/i.test(String(o.availability)) && offerSources.length > 1) continue;
-          [o.price, o.lowPrice].forEach(p => { const n = toNumber(p); if (n !== null) prices.push(n); });
-          const specs = o.priceSpecification ? (Array.isArray(o.priceSpecification) ? o.priceSpecification : [o.priceSpecification]) : [];
-          for (const sp of specs) {
-            if (sp && /Strikethrough|ListPrice|MSRP/i.test(String(sp.priceType || ''))) continue;
-            const n = toNumber(sp && sp.price);
-            if (n !== null) prices.push(n);
+        // Gather every offer with what it belongs to (variant URL, color, SKU), so
+        // we can pick the one for the variant on this page. A product group often
+        // lists every color and size; the cheapest of those may be a different
+        // color on clearance, not the one being viewed.
+        const offers = [];
+        const addOffers = (raw, variant) => {
+          const list = Array.isArray(raw) ? raw : [raw];
+          for (const o of list) {
+            if (!o) continue;
+            const prices = [];
+            [o.price].forEach(p => { const n = toNumber(p); if (n !== null) prices.push(n); });
+            const specs = o.priceSpecification ? (Array.isArray(o.priceSpecification) ? o.priceSpecification : [o.priceSpecification]) : [];
+            for (const sp of specs) {
+              if (sp && /Strikethrough|ListPrice|MSRP/i.test(String(sp.priceType || ''))) continue;
+              const n = toNumber(sp && sp.price);
+              if (n !== null) prices.push(n);
+            }
+            const low = toNumber(o.lowPrice);
+            if (!prices.length && low === null) continue;
+            offers.push({
+              price: prices.length ? Math.min(...prices) : low,
+              aggregate: !prices.length && low !== null,
+              out: !!(o.availability && /OutOfStock|Discontinued|SoldOut/i.test(String(o.availability))),
+              url: String(o.url || (variant && variant.url) || ''),
+              sku: String(o.sku || (variant && (variant.sku || variant.productID)) || ''),
+              color: String((variant && variant.color) || o.color || '').toLowerCase()
+            });
           }
-        }
-        if (prices.length) {
-          const low = Math.min(...prices);
-          result.price = result.price === null ? low : Math.min(result.price, low);
+        };
+        if (node.offers) addOffers(node.offers, null);
+        if (Array.isArray(node.hasVariant)) node.hasVariant.forEach(v => v && v.offers && addOffers(v.offers, v));
+        const chosen = pickOffer(offers, pageUrlForLd);
+        if (chosen !== null) {
+          result.price = result.price === null ? chosen : Math.min(result.price, chosen);
         }
       }
     }
@@ -140,6 +197,7 @@ function readVisibleText(html) {
 function readProduct(html, pageUrl) {
   const $ = cheerio.load(html);
   const blocked = looksBlocked(html, $);
+  pageUrlForLd = pageUrl || '';
   const ld = readJsonLd($);
 
   const name = ld.name ||
@@ -184,8 +242,6 @@ function readProduct(html, pageUrl) {
 
   return { name: blocked ? null : finalName, price: blocked ? null : price, imageUrl: blocked ? null : imageUrl, blocked };
 }
-
-
 // ===== End of price reader =====
 
 const DESKTOP_USER_AGENT =
