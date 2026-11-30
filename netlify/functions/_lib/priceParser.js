@@ -51,6 +51,7 @@ function pricesInText(text) {
 }
 
 let pageUrlForLd = '';
+let debugInfo = null;
 
 // Choose the price for the variant being viewed:
 //  1. the variant named in the link (?variant=123), or whose URL/color matches the page;
@@ -143,6 +144,7 @@ function readJsonLd($) {
         if (node.offers) addOffers(node.offers, null);
         if (Array.isArray(node.hasVariant)) node.hasVariant.forEach(v => v && v.offers && addOffers(v.offers, v));
         const chosen = pickOffer(offers, pageUrlForLd);
+        if (debugInfo) debugInfo.jsonLd.push({ type: types.join(','), offers: offers.slice(0, 40), chosen });
         if (chosen !== null) {
           result.price = result.price === null ? chosen : Math.min(result.price, chosen);
         }
@@ -163,6 +165,9 @@ function readSaleElement($) {
     const prices = pricesInText($el.text());
     const fromAttr = toNumber($el.attr('content'));
     const n = fromAttr !== null ? fromAttr : (prices.length ? prices[0] : null);
+    if (n !== null && debugInfo && debugInfo.saleElements.length < 15) {
+      debugInfo.saleElements.push({ price: n, tag: el.tagName, class: cls.trim().slice(0, 120), text: $el.text().replace(/\s+/g, ' ').trim().slice(0, 120) });
+    }
     if (n !== null && (best === null || n < best)) best = n;
   });
   return best;
@@ -196,7 +201,8 @@ function readVisibleText(html) {
   return { price: prices[0], saleHint, nearby };
 }
 
-function readProduct(html, pageUrl) {
+function readProduct(html, pageUrl, debug) {
+  debugInfo = debug ? { jsonLd: [], saleElements: [] } : null;
   const $ = cheerio.load(html);
   const blocked = looksBlocked(html, $);
   pageUrlForLd = pageUrl || '';
@@ -235,6 +241,14 @@ function readProduct(html, pageUrl) {
   }
   if (price === null) price = saleElement ?? visible.price;
 
+  if (debugInfo) {
+    Object.assign(debugInfo, {
+      ldPrice: ld.price, metaSale, metaPrice, microdata, saleElement,
+      visible: { price: visible.price, saleHint: visible.saleHint, nearby: visible.nearby },
+      textSale, final: price
+    });
+  }
+
   let finalName = name;
   if (!finalName) {
     const $c = cheerio.load(html);
@@ -242,7 +256,9 @@ function readProduct(html, pageUrl) {
   }
   if (finalName) finalName = finalName.trim().replace(/\s+/g, ' ').slice(0, 200) || null;
 
-  return { name: blocked ? null : finalName, price: blocked ? null : price, imageUrl: blocked ? null : imageUrl, blocked };
+  const out = { name: blocked ? null : finalName, price: blocked ? null : price, imageUrl: blocked ? null : imageUrl, blocked };
+  if (debugInfo) { out.debug = debugInfo; debugInfo = null; }
+  return out;
 }
 
 module.exports = { readProduct, pricesInText, _toNumber: toNumber };
