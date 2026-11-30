@@ -73,7 +73,7 @@
         <button id="notif-btn" class="icon-btn" title="Price drop alerts" aria-label="Price drop alerts">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
         </button>
-        <button id="circles-btn" class="icon-btn" title="Circles" aria-label="Circles">
+        <button id="circles-btn" class="icon-btn" title="People" aria-label="People: inbox, circles and friends">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         </button>
         <button id="share-lists-btn" class="icon-btn" title="Shared lists" aria-label="Shared lists">
@@ -138,6 +138,9 @@
     <h3 id="item-modal-heading">Add a find</h3>
     <p id="price-check-status" class="price-check-status hidden"></p>
     <button type="button" id="check-price-now-btn" class="btn-ghost check-price-btn hidden">Check price now</button>
+
+    <!-- Send this find to a friend or someone in your circles (saved items only) -->
+    <button type="button" class="btn-ghost send-to-btn hidden" id="send-to-btn">&#128228; Send to&hellip;</button>
 
     <!-- Gift status (only for saved items) -->
     <div id="gift-section" class="gift-section hidden">

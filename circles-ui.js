@@ -20,12 +20,18 @@ window.FinderyCircles = (function () {
   const authJoinNote = document.getElementById('auth-join-note');
 
   const OPEN_KEY = 'findery-open-occasion';
+  const FRIEND_KEY = 'findery-pending-friend';
 
   const state = {
     circles: [],          // [{ id, name, memberCount }]
     myName: null,
     notifyFamily: true,   // users/{uid}.notifyFamily (alerts for claims and occasions)
     hasPushToken: false,  // notifications turned on for this account on some device
+    friends: [],          // [{ uid, name }]
+    inbox: [],            // [{ id, type, fromUid, fromName, note, item?, listId?, listName?, sentAtMs }]
+    inboxUnsub: null,
+    friendCode: null,
+    circleMembers: {},    // uid -> name, for everyone in my circles (not me)
     overview: null,       // last circle-overview response
     nameResolve: null     // resolves when the name prompt is saved
   };
@@ -72,6 +78,7 @@ window.FinderyCircles = (function () {
       case 'not_a_member': return "You're not in that circle anymore.";
       case 'circle_not_found': return 'That circle no longer exists.';
       case 'missing_name': return 'Give it a name first.';
+      case 'not_connected': return 'You can only send to friends and people in your circles.';
       default: return "Something went wrong. Check your connection and try again.";
     }
   }
@@ -123,6 +130,13 @@ window.FinderyCircles = (function () {
         name: doc.data().name || 'Circle',
         memberCount: (doc.data().memberIds || []).length
       })).sort((a, b) => a.name.localeCompare(b.name));
+      state.circleMembers = {};
+      snap.docs.forEach(doc => {
+        const d = doc.data();
+        (d.memberIds || []).forEach(id => {
+          if (id !== currentUser.uid) state.circleMembers[id] = (d.members && d.members[id] && d.members[id].name) || 'Someone';
+        });
+      });
     } catch (err) {
       console.error('Error loading circles:', err);
       state.circles = [];
@@ -229,11 +243,14 @@ window.FinderyCircles = (function () {
       </button></li>`).join('');
 
     setBody(`
-      <h3>Circles</h3>
-      <p class="share-result-sub">Share lists with family and friends, and plan occasions like Christmas together.</p>
+      <h3>People</h3>
+      ${inboxHtml()}
+      <p class="field-label circles-section-label" style="margin-top:6px !important">Circles</p>
+      <p class="share-date-hint" style="margin-top:0">Share lists and plan occasions like Christmas together.</p>
       ${state.circles.length
         ? `<ul class="circles-ul">${rows}</ul>`
         : `<p class="circles-empty">You're not in any circles yet. Start one, then send the invite link to your family.</p>`}
+      ${friendsHtml()}
       <p class="circles-myname">You appear as <strong>${esc(state.myName || '—')}</strong> · <button type="button" class="link-btn" data-act="rename">Change</button></p>
       <div class="alerts-row">
         <span class="alerts-row-text">Family alerts
@@ -248,6 +265,8 @@ window.FinderyCircles = (function () {
         <button type="button" class="btn-primary btn-small" data-act="new">+ New circle</button>
       </div>`);
 
+    wireInbox();
+    wireFriends();
     circlesBody.querySelectorAll('[data-circle]').forEach(btn =>
       btn.addEventListener('click', () => renderCircle(btn.dataset.circle)));
     circlesBody.querySelector('[data-act="close"]').addEventListener('click', closeModal);
@@ -710,6 +729,387 @@ window.FinderyCircles = (function () {
     });
   }
 
+  // ---------- Inbox (finds sent to you, list requests, shared lists) ----------
+  function updateBadge() {
+    circlesBtn.classList.toggle('has-dot', state.inbox.length > 0);
+  }
+
+  function watchInbox() {
+    if (state.inboxUnsub) state.inboxUnsub();
+    state.inboxUnsub = db.collection('users').doc(currentUser.uid).collection('inbox').onSnapshot(snap => {
+      state.inbox = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.sentAtMs || 0) - (a.sentAtMs || 0));
+      updateBadge();
+      // Refresh the People screen if it's showing.
+      if (!circlesModal.classList.contains('hidden') && circlesBody.querySelector('[data-screen="people"]')) renderList();
+    }, err => console.warn('inbox listener:', err.message));
+  }
+
+  async function loadInboxOnce() {
+    try {
+      const snap = await db.collection('users').doc(currentUser.uid).collection('inbox').get();
+      state.inbox = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.sentAtMs || 0) - (a.sentAtMs || 0));
+    } catch (err) { /* keep what we have */ }
+    updateBadge();
+  }
+
+  async function dismissInbox(id) {
+    try {
+      await db.collection('users').doc(currentUser.uid).collection('inbox').doc(id).delete();
+    } catch (err) { /* the listener will show the truth */ }
+    state.inbox = state.inbox.filter(e => e.id !== id);
+    updateBadge();
+  }
+
+  function inboxHtml() {
+    if (!state.inbox.length) return '<span data-screen="people"></span>';
+    const rows = state.inbox.map(e => {
+      const note = e.note ? `<p class="inbox-note">\u201c${esc(e.note)}\u201d</p>` : '';
+      if (e.type === 'item') {
+        const it = e.item || {};
+        return `<div class="inbox-row">
+          ${it.imageUrl ? `<img class="inbox-thumb" src="${esc(String(it.imageUrl).replace(/^http:\/\//i, 'https://'))}" alt="">` : ''}
+          <div class="inbox-main">
+            <p class="inbox-title"><strong>${esc(e.fromName)}</strong> sent you <strong>${esc(it.name)}</strong></p>
+            <p class="inbox-meta">${typeof it.price === 'number' ? '$' + it.price.toFixed(2) : ''}${it.store ? ' \u00b7 ' + esc(it.store) : ''}${it.url ? ` \u00b7 <a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">View</a>` : ''}</p>
+            ${note}
+            <div class="inbox-actions"><button type="button" class="btn-primary btn-small" data-inbox-add="${esc(e.id)}">Add to my list</button><button type="button" class="link-btn" data-inbox-dismiss="${esc(e.id)}">Dismiss</button></div>
+          </div></div>`;
+      }
+      if (e.type === 'listRequest') {
+        return `<div class="inbox-row"><div class="inbox-main">
+          <p class="inbox-title"><strong>${esc(e.fromName)}</strong> would love to see your wishlist</p>${note}
+          <div class="inbox-actions"><button type="button" class="btn-primary btn-small" data-inbox-share="${esc(e.id)}">Share a list</button><button type="button" class="link-btn" data-inbox-dismiss="${esc(e.id)}">Dismiss</button></div>
+        </div></div>`;
+      }
+      if (e.type === 'list') {
+        return `<div class="inbox-row"><div class="inbox-main">
+          <p class="inbox-title"><strong>${esc(e.fromName)}</strong> shared a list: <strong>${esc(e.listName)}</strong></p>${note}
+          <div class="inbox-actions"><a class="btn-primary btn-small" href="share.html?id=${encodeURIComponent(e.listId)}">Open list</a><button type="button" class="link-btn" data-inbox-dismiss="${esc(e.id)}">Dismiss</button></div>
+        </div></div>`;
+      }
+      return '';
+    }).join('');
+    return `<div data-screen="people"></div><p class="field-label circles-section-label" style="margin-top:4px !important">Inbox</p><div class="inbox-list">${rows}</div>`;
+  }
+
+  function wireInbox() {
+    circlesBody.querySelectorAll('[data-inbox-dismiss]').forEach(b => b.addEventListener('click', async () => {
+      await dismissInbox(b.dataset.inboxDismiss);
+      renderList();
+    }));
+    circlesBody.querySelectorAll('[data-inbox-add]').forEach(b => b.addEventListener('click', () => {
+      const entry = state.inbox.find(e => e.id === b.dataset.inboxAdd);
+      if (entry) renderAddSentItem(entry);
+    }));
+    circlesBody.querySelectorAll('[data-inbox-share]').forEach(b => b.addEventListener('click', () => {
+      const entry = state.inbox.find(e => e.id === b.dataset.inboxShare);
+      if (entry) renderPickListToShare(entry.fromUid, entry.fromName, entry.id);
+    }));
+  }
+
+  function renderAddSentItem(entry) {
+    const it = entry.item || {};
+    const cats = (typeof userCategories !== 'undefined' && userCategories.length) ? userCategories : ['Uncategorized'];
+    setBody(`
+      <button type="button" class="back-link" data-act="back">\u2039 People</button>
+      <h3>Add ${esc(it.name)} to your list</h3>
+      <p class="share-result-sub">From ${esc(entry.fromName)}. You can edit the details afterwards.</p>
+      <label class="field-label" for="sent-cat">Category</label>
+      <select id="sent-cat" class="field-input">${cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>
+      <div class="modal-actions modal-actions-split">
+        <button type="button" class="btn-ghost" data-act="back2">Cancel</button>
+        <button type="button" class="btn-primary btn-small" data-act="add">Add to my list</button>
+      </div>`);
+    const back = () => renderList();
+    circlesBody.querySelector('[data-act="back"]').addEventListener('click', back);
+    circlesBody.querySelector('[data-act="back2"]').addEventListener('click', back);
+    circlesBody.querySelector('[data-act="add"]').addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        await db.collection('users').doc(currentUser.uid).collection('items').add({
+          name: it.name || 'A find',
+          price: typeof it.price === 'number' ? it.price : null,
+          store: it.store || '',
+          url: it.url || '',
+          imageUrl: String(it.imageUrl || '').replace(/^http:\/\//i, 'https://'),
+          category: circlesBody.querySelector('#sent-cat').value || 'Uncategorized',
+          notes: `Sent by ${entry.fromName}${entry.note ? ': ' + entry.note : ''}`,
+          purchased: false,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        await dismissInbox(entry.id);
+        showToast('Added to your list', it.name || '');
+        renderList();
+      } catch (err) {
+        e.currentTarget.disabled = false;
+        showToast("Couldn't add that", 'Check your connection and try again.');
+      }
+    });
+  }
+
+  async function renderPickListToShare(toUid, toName, inboxId) {
+    showLoading();
+    let mine = [];
+    try {
+      const snap = await db.collection('sharedLists').where('ownerId', '==', currentUser.uid).get();
+      mine = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    } catch (err) { /* empty list below */ }
+    setBody(`
+      <button type="button" class="back-link" data-act="back">\u2039 People</button>
+      <h3>Share a list with ${esc(toName)}</h3>
+      ${mine.length
+        ? `<div class="pick-list">${mine.map((l, i) => `<label class="pick-row"><input type="radio" name="pick-share" value="${esc(l.id)}" ${i === 0 ? 'checked' : ''}><span><span class="circle-row-name">${esc(l.name || 'Untitled list')}</span><span class="circle-row-meta">${(l.itemIds || []).length} items</span></span></label>`).join('')}</div>
+           <label class="field-label" for="share-note">Note <span class="field-optional">(optional)</span></label>
+           <input type="text" id="share-note" class="field-input" maxlength="200" placeholder="Here's my birthday list!">`
+        : '<p class="circles-empty">You don\u2019t have any lists yet. Make one from the Shared lists button first.</p>'}
+      <div class="modal-actions modal-actions-split">
+        <button type="button" class="btn-ghost" data-act="cancel">Cancel</button>
+        ${mine.length ? '<button type="button" class="btn-primary btn-small" data-act="send">Share</button>' : ''}
+      </div>`);
+    const back = () => renderList();
+    circlesBody.querySelector('[data-act="back"]').addEventListener('click', back);
+    circlesBody.querySelector('[data-act="cancel"]').addEventListener('click', back);
+    const send = circlesBody.querySelector('[data-act="send"]');
+    if (send) send.addEventListener('click', async () => {
+      const picked = circlesBody.querySelector('input[name="pick-share"]:checked');
+      if (!picked) return;
+      send.disabled = true;
+      try {
+        await api('friends', { body: { action: 'sendList', to: toUid, listId: picked.value, note: circlesBody.querySelector('#share-note').value } });
+        if (inboxId) await dismissInbox(inboxId);
+        showToast(`Shared with ${toName}`, '');
+        renderList();
+      } catch (err) {
+        send.disabled = false;
+        showToast("Couldn't share that", friendlyError(err));
+      }
+    });
+  }
+
+  // ---------- Friends ----------
+  async function loadFriends() {
+    try {
+      const snap = await db.collection('users').doc(currentUser.uid).collection('friends').get();
+      state.friends = snap.docs.map(d => ({ uid: d.id, name: d.data().name || 'Friend' })).sort((a, b) => a.name.localeCompare(b.name));
+    } catch (err) {
+      state.friends = [];
+    }
+    return state.friends;
+  }
+
+  function friendsHtml() {
+    const rows = state.friends.map(f => `
+      <li class="friend-row">
+        <span class="circle-row-name">${esc(f.name)}</span>
+        <span class="friend-actions">
+          <button type="button" class="link-btn" data-friend-ask="${esc(f.uid)}">Ask for list</button>
+          <button type="button" class="link-btn" data-friend-share="${esc(f.uid)}">Share a list</button>
+          <button type="button" class="link-btn friend-remove" data-friend-remove="${esc(f.uid)}" aria-label="Remove ${esc(f.name)}">\u2715</button>
+        </span>
+      </li>`).join('');
+    return `
+      <p class="field-label circles-section-label">Friends</p>
+      ${state.friends.length ? `<ul class="circles-ul">${rows}</ul>` : '<p class="circles-empty">Add friends to send each other finds and share lists, even outside a circle.</p>'}
+      <button type="button" class="btn-ghost btn-start-occasion" data-act="add-friend">+ Add a friend</button>`;
+  }
+
+  function wireFriends() {
+    const byUid = (uid) => state.friends.find(f => f.uid === uid);
+    circlesBody.querySelector('[data-act="add-friend"]').addEventListener('click', renderAddFriend);
+    circlesBody.querySelectorAll('[data-friend-ask]').forEach(b => b.addEventListener('click', () => {
+      const f = byUid(b.dataset.friendAsk);
+      if (f) renderAskForList(f);
+    }));
+    circlesBody.querySelectorAll('[data-friend-share]').forEach(b => b.addEventListener('click', () => {
+      const f = byUid(b.dataset.friendShare);
+      if (f) renderPickListToShare(f.uid, f.name, null);
+    }));
+    circlesBody.querySelectorAll('[data-friend-remove]').forEach(b => b.addEventListener('click', async () => {
+      const f = byUid(b.dataset.friendRemove);
+      if (!f || !confirm(`Remove ${f.name} as a friend?`)) return;
+      try {
+        await api('friends', { body: { action: 'remove', uid: f.uid } });
+        await loadFriends();
+        renderList();
+      } catch (err) {
+        showToast("Couldn't remove that friend", friendlyError(err));
+      }
+    }));
+  }
+
+  function friendUrl(code) {
+    return `${window.location.origin}/?friend=${encodeURIComponent(code)}`;
+  }
+
+  async function renderAddFriend() {
+    showLoading();
+    try {
+      if (!state.friendCode) state.friendCode = (await api('friends', { body: { action: 'myCode' } })).code;
+    } catch (err) {
+      showFailure(friendlyError(err), renderList);
+      return;
+    }
+    const friendIds = new Set(state.friends.map(f => f.uid));
+    const suggestions = Object.keys(state.circleMembers).filter(uid => !friendIds.has(uid))
+      .map(uid => ({ uid, name: state.circleMembers[uid] })).sort((a, b) => a.name.localeCompare(b.name));
+    setBody(`
+      <button type="button" class="back-link" data-act="back">\u2039 People</button>
+      <h3>Add a friend</h3>
+      <div class="invite-box">
+        <p class="field-label">Your friend link</p>
+        <p class="share-date-hint" style="margin-top:0">Send it to someone on Findery. When they open it, you're friends.</p>
+        <div class="share-link-row">
+          <input type="text" class="field-input" readonly value="${esc(friendUrl(state.friendCode))}">
+          <button type="button" class="btn-parse" data-act="copy">Copy</button>
+        </div>
+        <div class="invite-actions">
+          ${navigator.share ? '<button type="button" class="link-btn" data-act="share">Send link\u2026</button>' : ''}
+          <button type="button" class="link-btn" data-act="new-link">Make a new link</button>
+        </div>
+      </div>
+      ${suggestions.length ? `<p class="field-label circles-section-label">From your circles</p>
+        <ul class="circles-ul">${suggestions.map(sg => `<li class="friend-row"><span class="circle-row-name">${esc(sg.name)}</span><button type="button" class="btn-ghost btn-small" data-suggest="${esc(sg.uid)}">Add friend</button></li>`).join('')}</ul>` : ''}
+      <div class="modal-actions"><button type="button" class="btn-ghost" data-act="done">Done</button></div>`);
+    const q = (sel) => circlesBody.querySelector(sel);
+    q('[data-act="back"]').addEventListener('click', renderList);
+    q('[data-act="done"]').addEventListener('click', renderList);
+    q('[data-act="copy"]').addEventListener('click', (e) => copyText(friendUrl(state.friendCode), e.currentTarget));
+    const share = q('[data-act="share"]');
+    if (share) share.addEventListener('click', () => {
+      navigator.share({ title: 'Be my friend on Findery', text: 'Add me as a friend on Findery so we can share wishlists:', url: friendUrl(state.friendCode) }).catch(() => {});
+    });
+    q('[data-act="new-link"]').addEventListener('click', async () => {
+      if (!confirm('Make a new friend link? The old one will stop working.')) return;
+      try {
+        state.friendCode = (await api('friends', { body: { action: 'newCode' } })).code;
+        renderAddFriend();
+      } catch (err) {
+        showToast("Couldn't make a new link", friendlyError(err));
+      }
+    });
+    circlesBody.querySelectorAll('[data-suggest]').forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        const data = await api('friends', { body: { action: 'addDirect', uid: b.dataset.suggest } });
+        await loadFriends();
+        b.textContent = 'Added \u2713';
+        showToast(`You and ${data.friend.name} are now friends`, '');
+      } catch (err) {
+        b.disabled = false;
+        showToast("Couldn't add that friend", friendlyError(err));
+      }
+    }));
+  }
+
+  function renderAskForList(friend) {
+    setBody(`
+      <button type="button" class="back-link" data-act="back">\u2039 People</button>
+      <h3>Ask ${esc(friend.name)} for their list</h3>
+      <p class="share-result-sub">${esc(friend.name)} gets a notification and can pick a list to share with you.</p>
+      <label class="field-label" for="ask-note">Note <span class="field-optional">(optional)</span></label>
+      <input type="text" id="ask-note" class="field-input" maxlength="200" placeholder="Your birthday's coming up!">
+      <div class="modal-actions modal-actions-split">
+        <button type="button" class="btn-ghost" data-act="cancel">Cancel</button>
+        <button type="button" class="btn-primary btn-small" data-act="send">Send request</button>
+      </div>`);
+    const back = () => renderList();
+    circlesBody.querySelector('[data-act="back"]').addEventListener('click', back);
+    circlesBody.querySelector('[data-act="cancel"]').addEventListener('click', back);
+    circlesBody.querySelector('[data-act="send"]').addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        await api('friends', { body: { action: 'requestList', to: friend.uid, note: circlesBody.querySelector('#ask-note').value } });
+        showToast(`Asked ${friend.name}`, 'You\u2019ll get a notification when they share a list.');
+        renderList();
+      } catch (err) {
+        e.currentTarget.disabled = false;
+        showToast("Couldn't send that", friendlyError(err));
+      }
+    });
+  }
+
+  // "Send to…" from an item: friends plus everyone in your circles.
+  async function openSendItem(item) {
+    openModal();
+    showLoading();
+    await Promise.all([loadFriends(), loadMyCircles()]);
+    const people = new Map();
+    state.friends.forEach(f => people.set(f.uid, f.name));
+    Object.keys(state.circleMembers).forEach(uid => { if (!people.has(uid)) people.set(uid, state.circleMembers[uid]); });
+    const list = Array.from(people, ([uid, name]) => ({ uid, name })).sort((a, b) => a.name.localeCompare(b.name));
+    setBody(`
+      <h3>Send ${esc(item.name)}</h3>
+      ${list.length
+        ? `<p class="share-result-sub">They can add it to their own list.</p>
+           <div class="pick-list">${list.map((pp, i) => `<label class="pick-row"><input type="radio" name="send-to" value="${esc(pp.uid)}" ${i === 0 ? 'checked' : ''}><span class="circle-row-name">${esc(pp.name)}</span></label>`).join('')}</div>
+           <label class="field-label" for="send-note">Note <span class="field-optional">(optional)</span></label>
+           <input type="text" id="send-note" class="field-input" maxlength="200" placeholder="Thought of you!">`
+        : '<p class="circles-empty">Add a friend or join a circle first, then you can send finds to them.</p>'}
+      <div class="modal-actions modal-actions-split">
+        <button type="button" class="btn-ghost" data-act="cancel">Cancel</button>
+        ${list.length ? '<button type="button" class="btn-primary btn-small" data-act="send">Send</button>' : '<button type="button" class="btn-primary btn-small" data-act="people">Add a friend</button>'}
+      </div>`);
+    circlesBody.querySelector('[data-act="cancel"]').addEventListener('click', closeModal);
+    const toPeople = circlesBody.querySelector('[data-act="people"]');
+    if (toPeople) toPeople.addEventListener('click', renderAddFriend);
+    const send = circlesBody.querySelector('[data-act="send"]');
+    if (send) send.addEventListener('click', async () => {
+      const picked = circlesBody.querySelector('input[name="send-to"]:checked');
+      if (!picked) return;
+      send.disabled = true;
+      try {
+        await api('friends', { body: { action: 'sendItem', to: picked.value, itemId: item.id, note: circlesBody.querySelector('#send-note').value } });
+        showToast(`Sent to ${people.get(picked.value)}`, item.name);
+        closeModal();
+      } catch (err) {
+        send.disabled = false;
+        showToast("Couldn't send that", friendlyError(err));
+      }
+    });
+  }
+
+  // Friend links: /?friend=CODE, remembered until signed in.
+  function captureFriendLink() {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('friend');
+    const openPeople = params.get('inbox') || params.get('people');
+    if (code) { try { localStorage.setItem(FRIEND_KEY, code); } catch (e) { /* ignore */ } }
+    if (openPeople) { try { sessionStorage.setItem('findery-open-people', '1'); } catch (e) { /* ignore */ } }
+    if (code || openPeople) {
+      ['friend', 'inbox', 'people'].forEach(k => params.delete(k));
+      const rest = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+    }
+    let pending = null;
+    try { pending = localStorage.getItem(FRIEND_KEY); } catch (e) { pending = code; }
+    if (pending && authJoinNote) {
+      authJoinNote.textContent = 'Someone sent you their Findery friend link. Sign in or create an account to connect.';
+      authJoinNote.classList.remove('hidden');
+    }
+  }
+
+  async function handlePendingFriend() {
+    let code = null;
+    try { code = localStorage.getItem(FRIEND_KEY); } catch (e) { code = null; }
+    let openPeople = false;
+    try { openPeople = sessionStorage.getItem('findery-open-people') === '1'; sessionStorage.removeItem('findery-open-people'); } catch (e) { /* ignore */ }
+    if (code) {
+      try { localStorage.removeItem(FRIEND_KEY); } catch (e) { /* ignore */ }
+      try {
+        const data = await api('friends', { body: { action: 'addByCode', code } });
+        await loadFriends();
+        showToast(data.already ? `You're already friends with ${data.friend.name}` : `You and ${data.friend.name} are now friends`, '');
+        openPeople = true;
+      } catch (err) {
+        showToast("Couldn't add that friend", err.reason === 'self' ? 'That\u2019s your own friend link.' : 'That friend link isn\u2019t working anymore. Ask for a new one.');
+      }
+    }
+    if (openPeople) {
+      openModal();
+      renderList();
+    }
+  }
+
   // Tell the circle a list was added to an occasion (the server sends each
   // announcement once). Fire-and-forget: it never blocks the screen.
   function announceLists(listId) {
@@ -753,12 +1153,19 @@ window.FinderyCircles = (function () {
       state.myName = null;
     }
     if (!state.myName) await askForName(true);
-    await loadMyCircles();
+    await Promise.all([loadMyCircles(), loadFriends(), loadInboxOnce()]);
+    watchInbox();
     await handlePendingJoin();
+    await handlePendingFriend();
     await openPendingOccasion();
   }
 
   function onSignedOut() {
+    if (state.inboxUnsub) { state.inboxUnsub(); state.inboxUnsub = null; }
+    state.friends = [];
+    state.inbox = [];
+    state.friendCode = null;
+    updateBadge();
     state.circles = [];
     state.myName = null;
     state.overview = null;
@@ -781,16 +1188,18 @@ window.FinderyCircles = (function () {
   circlesBtn.addEventListener('click', async () => {
     openModal();
     showLoading();
-    await loadMyCircles();
+    await Promise.all([loadMyCircles(), loadFriends()]);
     renderList();
   });
   circlesModal.addEventListener('click', (e) => { if (e.target === circlesModal) closeModal(); });
 
   capturePendingJoin();
   captureOccasionLink();
+  captureFriendLink();
 
   return {
     announceLists,
+    openSendItem,
     onSignedIn,
     onSignedOut,
     getCircles: () => state.circles.slice(),

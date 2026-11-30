@@ -645,7 +645,7 @@ checkPriceNowBtn.addEventListener('click', async () => {
       const status = blocked ? 'blocked' : 'no_price';
       await itemRef.update({ priceCheckedAt: now, priceCheckStatus: status });
       updatePriceCheckStatus({ ...currentItem, priceCheckStatus: status, priceCheckedAt: { toDate: () => new Date() } });
-      checkPriceNowBtn.textContent = blocked ? `${data.store || 'Store'} blocks price checks` : "Couldn't find a price";
+      checkPriceNowBtn.textContent = blocked ? `${data.store || 'Store'} blocked this check` : "Couldn't find a price";
     }
   } catch (err) {
     console.error('Manual price check error:', err);
@@ -807,7 +807,7 @@ function updatePriceCheckStatus(item) {
   // priceCheckStatus is set by the 12-hour checker: 'ok', 'blocked'
   // (the store refused, e.g. Amazon), or 'no_price' (page read, no price found).
   if (item.priceCheckStatus === 'blocked') {
-    priceCheckStatus.textContent = `${item.store || 'This store'} blocks automatic price checks, so sales won't show up here. Check the price yourself now and then.`;
+    priceCheckStatus.textContent = `${item.store || 'This store'} blocked the last price check (${relative}). Findery keeps trying every 12 hours, and it sometimes gets through, but check the price yourself now and then.`;
   } else if (item.priceCheckStatus === 'no_price') {
     priceCheckStatus.textContent = `Couldn't find a price on that page when checked ${relative}. Update it yourself if it changed.`;
   } else if (typeof item.previousPrice === 'number' && typeof item.price === 'number' && item.previousPrice !== item.price) {
@@ -882,6 +882,15 @@ giftUndoBtn.addEventListener('click', async () => {
   } catch (err) {
     showToast("Couldn't undo that", 'Check your connection and try again.');
   }
+});
+
+// ===== Send to… (Drop 7) =====
+const sendToBtn = document.getElementById('send-to-btn');
+sendToBtn.addEventListener('click', () => {
+  const item = allItems.find(i => i.id === editingItemId);
+  if (!item || !window.FinderyCircles) return;
+  closeItemModal();
+  window.FinderyCircles.openSendItem({ id: item.id, name: item.name || 'this find' });
 });
 
 // ===== Questions people asked about your item (Drop 6) =====
@@ -1004,8 +1013,10 @@ function openItemModal(item) {
     checkPriceNowBtn.textContent = 'Check price now';
     renderGiftSection(item);
     loadItemQuestions(item.id);
+    sendToBtn.classList.remove('hidden');
   } else {
     itemQuestions.classList.add('hidden');
+    sendToBtn.classList.add('hidden');
     giftSection.classList.add('hidden');
     itemModalHeading.textContent = 'Add a find';
     itemSaveBtn.textContent = 'Save find';
@@ -1183,7 +1194,7 @@ parseUrlBtn.addEventListener('click', async () => {
       if (data.store && !itemStoreInput.value) itemStoreInput.value = data.store;
       const blockedStore = /amazon|ebay/i.test(data.store || '') || data.reason === 'blocked';
       setParseStatus(blockedStore
-        ? `${data.store || 'This store'} doesn't let Findery read its pages, so fill in the name and price yourself. Findery can't check its price for sales, either.`
+        ? `${data.store || 'This store'} blocked Findery just now, so fill in the name and price yourself. Findery will still try to check the price every 12 hours, and it sometimes gets through.`
         : "Couldn't read that page automatically — go ahead and fill in the details below.", 'error');
     }
   } catch (err) {

@@ -1540,3 +1540,44 @@ input {
 }
 .item-questions { margin: 4px 0 14px; }
 .item-questions .talk-q { margin-top: 8px; }
+
+/* ============ PEOPLE: INBOX + FRIENDS (Drop 7) ============ */
+#circles-btn { position: relative; }
+#circles-btn.has-dot::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #B23A2E;
+  box-shadow: 0 0 0 2px var(--walnut-dark, #3A2416);
+}
+.send-to-btn { width: 100%; margin: 0 0 10px; }
+.inbox-list { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 14px; }
+.inbox-row {
+  display: flex;
+  gap: 10px;
+  background: #FBF3EA;
+  border: 1px solid rgba(184, 134, 11, 0.3);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+}
+.inbox-thumb { width: 52px; height: 52px; object-fit: cover; border-radius: 8px; flex: none; background: var(--cream); }
+.inbox-main { flex: 1; min-width: 0; }
+.inbox-title { margin: 0; font-size: 0.86rem; color: var(--ink); line-height: 1.35; }
+.inbox-meta { margin: 2px 0 0; font-size: 0.76rem; color: var(--ink-soft); }
+.inbox-meta a { color: var(--brass); font-weight: 600; }
+.inbox-note { margin: 4px 0 0; font-size: 0.8rem; color: var(--walnut); font-style: italic; }
+.inbox-actions { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.inbox-actions a.btn-primary { text-decoration: none; display: inline-block; }
+.friend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 2px;
+}
+.friend-actions { display: flex; gap: 12px; align-items: center; font-size: 0.78rem; white-space: nowrap; }
+.friend-remove { color: var(--ink-soft) !important; font-size: 0.85rem; }
