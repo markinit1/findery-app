@@ -33,6 +33,48 @@ function looksBlocked(html, $) {
 
 // Price-looking amounts in text, skipping discount amounts like "Save $20"
 // or "$10 off", which are not what you'd pay.
+// Like pricesInText, but with where each price sits in the text.
+function pricesWithPositions(text) {
+  const out = [];
+  const re = /(US\s?)?\$\s?(\d{1,6}(?:,\d{3})*(?:\.\d{2})?)/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const before = text.slice(Math.max(0, m.index - 24), m.index).toLowerCase();
+    const after = text.slice(re.lastIndex, re.lastIndex + 12).toLowerCase();
+    if (/save\s*$|you save\s*$|off\s*$|savings:?\s*$|discount:?\s*$|over\s*$|orders?\s*$/.test(before)) continue;
+    if (/^\s*off\b/.test(after)) continue;
+    // Installments: "4 payments of $37.25", "$25/mo", "or $12 a month".
+    if (/(payments?|installments?)\s+of\s*$|\bor\s*$/.test(before) || /^\s*(\/\s*mo|a month|per month|\/month|x\s*\d)/.test(after)) continue;
+    const n = toNumber(m[2]);
+    if (n !== null) out.push({ n, start: m.index, end: re.lastIndex });
+  }
+  return out;
+}
+
+// A sale shown in plain text: the regular price and a lower one right next
+// to each other ("$59.95 Now $29.97", "$150.00 $99.00 Sale"), not just any
+// lower price somewhere further down the page (other products, add-ons).
+function adjacentSale(text, regular) {
+  const ps = pricesWithPositions(text);
+  const SALE_WORDS = /\b(now|sale|save|\d+\s?% off|clearance|deal|was|reg\.?|orig\.?|price)\b/i;
+  for (let i = 0; i < ps.length; i++) {
+    if (Math.abs(ps[i].n - regular) >= 0.01) continue;
+    for (const j of [i - 1, i + 1]) {
+      const q = ps[j];
+      if (!q || q.n >= regular || q.n < regular * 0.2) continue;
+      const a = Math.min(ps[i].end, q.end) === ps[i].end ? ps[i] : q;
+      const b = a === ps[i] ? q : ps[i];
+      const between = text.slice(a.end, b.start);
+      if (between.length > 30) continue;
+      // Only spacing and sale words between the two prices.
+      if (/[a-z]/i.test(between.replace(SALE_WORDS, '').replace(/\b(price|regular|reg|now|was|from|to)\b/gi, ''))) continue;
+      const around = text.slice(Math.max(0, a.start - 40), Math.min(text.length, b.end + 40));
+      if (SALE_WORDS.test(around) || between.trim() === '') return q.n;
+    }
+  }
+  return null;
+}
+
 function pricesInText(text) {
   const out = [];
   const re = /(US\s?)?\$\s?(\d{1,6}(?:,\d{3})*(?:\.\d{2})?)/g;
@@ -49,6 +91,7 @@ function pricesInText(text) {
 }
 
 let pageUrlForLd = '';
+let debugInfo = null;
 
 // Choose the price for the variant being viewed:
 //  1. the variant named in the link (?variant=123), or whose URL/color matches the page;
@@ -141,6 +184,7 @@ function readJsonLd($) {
         if (node.offers) addOffers(node.offers, null);
         if (Array.isArray(node.hasVariant)) node.hasVariant.forEach(v => v && v.offers && addOffers(v.offers, v));
         const chosen = pickOffer(offers, pageUrlForLd);
+        if (debugInfo) debugInfo.jsonLd.push({ type: types.join(','), offers: offers.slice(0, 40), chosen });
         if (chosen !== null) {
           result.price = result.price === null ? chosen : Math.min(result.price, chosen);
         }
@@ -161,6 +205,9 @@ function readSaleElement($) {
     const prices = pricesInText($el.text());
     const fromAttr = toNumber($el.attr('content'));
     const n = fromAttr !== null ? fromAttr : (prices.length ? prices[0] : null);
+    if (n !== null && debugInfo && debugInfo.saleElements.length < 15) {
+      debugInfo.saleElements.push({ price: n, tag: el.tagName, class: cls.trim().slice(0, 120), text: $el.text().replace(/\s+/g, ' ').trim().slice(0, 120) });
+    }
     if (n !== null && (best === null || n < best)) best = n;
   });
   return best;
@@ -180,7 +227,7 @@ function readVisibleText(html) {
   }
   const windowText = scan.slice(0, 700);
   const prices = pricesInText(windowText);
-  if (!prices.length) return { price: null, saleHint: false, nearby: [] };
+  if (!prices.length) return { price: null, saleHint: false, nearby: [], windowText };
   const saleHint = /\b(now|sale|save|\d+\s?% off|clearance|deal|was|reg\.?|orig\.?)\b/i.test(windowText);
   const nearby = prices.slice(0, 4);
   // "$59.95 Now $29.97": with sale wording around, the lowest of the first
@@ -189,12 +236,13 @@ function readVisibleText(html) {
   if (saleHint && nearby.length > 1) {
     const max = Math.max(...nearby);
     const sane = nearby.filter(n => n >= max * 0.2);
-    return { price: Math.min(...sane), saleHint, nearby };
+    return { price: Math.min(...sane), saleHint, nearby, windowText };
   }
-  return { price: prices[0], saleHint, nearby };
+  return { price: prices[0], saleHint, nearby, windowText };
 }
 
-function readProduct(html, pageUrl) {
+function readProduct(html, pageUrl, debug) {
+  debugInfo = debug ? { jsonLd: [], saleElements: [] } : null;
   const $ = cheerio.load(html);
   const blocked = looksBlocked(html, $);
   pageUrlForLd = pageUrl || '';
@@ -225,13 +273,20 @@ function readProduct(html, pageUrl) {
   // sale. If the page clearly shows a lower sale price, trust the page.
   // From plain text, only when the page shows the regular price AND a lower
   // one side by side ("$150.00 $99.00"), the usual sale layout.
-  const textSale = (visible.saleHint && price !== null && visible.nearby.some(n => Math.abs(n - price) < 0.01))
-    ? visible.price : null;
+  const textSale = price !== null && visible.windowText ? adjacentSale(visible.windowText, price) : null;
   const pageSale = saleElement ?? textSale;
   if (price !== null && pageSale !== null && pageSale < price && pageSale >= price * 0.2) {
     price = pageSale;
   }
   if (price === null) price = saleElement ?? visible.price;
+
+  if (debugInfo) {
+    Object.assign(debugInfo, {
+      ldPrice: ld.price, metaSale, metaPrice, microdata, saleElement,
+      visible: { price: visible.price, saleHint: visible.saleHint, nearby: visible.nearby },
+      textSale, final: price
+    });
+  }
 
   let finalName = name;
   if (!finalName) {
@@ -240,7 +295,9 @@ function readProduct(html, pageUrl) {
   }
   if (finalName) finalName = finalName.trim().replace(/\s+/g, ' ').slice(0, 200) || null;
 
-  return { name: blocked ? null : finalName, price: blocked ? null : price, imageUrl: blocked ? null : imageUrl, blocked };
+  const out = { name: blocked ? null : finalName, price: blocked ? null : price, imageUrl: blocked ? null : imageUrl, blocked };
+  if (debugInfo) { out.debug = debugInfo; debugInfo = null; }
+  return out;
 }
 // ===== End of price reader =====
 
