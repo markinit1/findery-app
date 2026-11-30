@@ -55,8 +55,14 @@
     return { x, y };
   }
 
-  function buildChristmas(width) {
+  // compactHeight: draw the same garland scaled down to that many pixels tall.
+  function buildChristmas(width, compactHeight) {
     const height = 58;
+    if (compactHeight) {
+      const svgFull = buildChristmas(Math.round(width * height / compactHeight));
+      svgFull.setAttribute('height', compactHeight);
+      return svgFull;
+    }
     const swags = Math.max(3, Math.round(width / 120));
     const top = 9, sag = 13;
     const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, width: '100%', height, 'aria-hidden': 'true', class: 'decor-svg' });
@@ -150,12 +156,12 @@
     return svg;
   }
 
-  function addSnow(host) {
+  function addSnow(host, howMany) {
     if (!host || reduceMotion() || !snowWanted()) return;
     const layer = document.createElement('div');
     layer.className = 'decor-snow';
     layer.setAttribute('aria-hidden', 'true');
-    const count = 22;
+    const count = howMany || 22;
     for (let i = 0; i < count; i++) {
       const f = document.createElement('span');
       f.textContent = '❄︎';
@@ -172,7 +178,7 @@
   function clear(headerEl, snowHost) {
     if (headerEl) {
       headerEl.querySelectorAll('.decor-strip, .decor-snow-toggle').forEach(n => n.remove());
-      headerEl.classList.remove('theme-christmas', 'theme-birthday');
+      headerEl.classList.remove('theme-christmas', 'theme-birthday', 'theme-christmas-compact');
       if (headerEl._decorResize) {
         window.removeEventListener('resize', headerEl._decorResize);
         headerEl._decorResize = null;
@@ -183,10 +189,11 @@
 
   function decorate(headerEl, theme, opts) {
     const snowHost = opts && opts.snowHost;
+    const compact = !!(opts && opts.compact);
     clear(headerEl, snowHost);
     if (!headerEl || (theme !== 'christmas' && theme !== 'birthday')) return;
 
-    headerEl.classList.add(theme === 'christmas' ? 'theme-christmas' : 'theme-birthday');
+    headerEl.classList.add(theme === 'christmas' ? (compact ? 'theme-christmas-compact' : 'theme-christmas') : 'theme-birthday');
     const strip = document.createElement('div');
     strip.className = 'decor-strip';
     headerEl.appendChild(strip);
@@ -194,7 +201,7 @@
     const draw = () => {
       const width = Math.max(240, Math.round(strip.clientWidth || headerEl.clientWidth || 360));
       strip.innerHTML = '';
-      strip.appendChild(theme === 'christmas' ? buildChristmas(width) : buildBirthday(width));
+      strip.appendChild(theme === 'christmas' ? buildChristmas(width, compact ? 30 : 0) : buildBirthday(width));
     };
     draw();
     let timer = null;
@@ -203,7 +210,7 @@
 
     if (theme === 'christmas' && snowHost) {
       addSnow(snowHost);
-      if (!reduceMotion()) {
+      if (!reduceMotion() && !(opts && opts.noSnowToggle)) {
         const toggle = document.createElement('button');
         toggle.type = 'button';
         toggle.className = 'decor-snow-toggle';
@@ -227,5 +234,5 @@
     return 'classic';
   }
 
-  window.FinderyDecor = { decorate, clear, suggestTheme };
+  window.FinderyDecor = { decorate, clear, suggestTheme, addSnow };
 })();

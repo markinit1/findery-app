@@ -260,6 +260,12 @@ window.FinderyCircles = (function () {
         </span>
         <button type="button" class="switch" role="switch" aria-label="Family alerts" aria-checked="${state.notifyFamily ? 'true' : 'false'}" data-act="alerts"></button>
       </div>
+      ${window.FinderySeason && window.FinderySeason.inSeason() ? `<div class="alerts-row">
+        <span class="alerts-row-text">Holiday look
+          <small>Garland, snow and a Christmas welcome until January 2. Just on this device.</small>
+        </span>
+        <button type="button" class="switch" role="switch" aria-label="Holiday look" aria-checked="${window.FinderySeason.enabled() ? 'true' : 'false'}" data-act="holiday"></button>
+      </div>` : ''}
       <div class="modal-actions modal-actions-split">
         <button type="button" class="btn-ghost" data-act="close">Close</button>
         <button type="button" class="btn-primary btn-small" data-act="new">+ New circle</button>
@@ -271,6 +277,12 @@ window.FinderyCircles = (function () {
       btn.addEventListener('click', () => renderCircle(btn.dataset.circle)));
     circlesBody.querySelector('[data-act="close"]').addEventListener('click', closeModal);
     circlesBody.querySelector('[data-act="new"]').addEventListener('click', renderCreate);
+    const holidaySwitch = circlesBody.querySelector('[data-act="holiday"]');
+    if (holidaySwitch) holidaySwitch.addEventListener('click', () => {
+      const on = holidaySwitch.getAttribute('aria-checked') !== 'true';
+      holidaySwitch.setAttribute('aria-checked', on ? 'true' : 'false');
+      window.FinderySeason.setEnabled(on);
+    });
     const alertsSwitch = circlesBody.querySelector('[data-act="alerts"]');
     alertsSwitch.addEventListener('click', async () => {
       const next = !state.notifyFamily;
