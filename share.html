@@ -51,6 +51,40 @@
 </div>
 <div id="share-toast" class="share-toast hidden" role="status"></div>
 
+<!-- Questions and givers-only chat for one item -->
+<div id="talk-sheet" class="modal-overlay hidden">
+  <div class="modal-card talk-card">
+    <div class="talk-head">
+      <h3 id="talk-title">Item</h3>
+      <button type="button" class="talk-close" id="talk-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="talk-tabs" id="talk-tabs">
+      <button type="button" class="talk-tab active" data-tab="questions" id="talk-tab-questions">Questions</button>
+      <button type="button" class="talk-tab" data-tab="chat" id="talk-tab-chat">Givers&rsquo; chat</button>
+    </div>
+    <div id="talk-questions">
+      <div id="talk-q-list" class="talk-list"></div>
+      <div id="talk-ask" class="talk-compose">
+        <textarea id="talk-ask-text" class="field-input" rows="2" maxlength="500" placeholder="What size? Which color?"></textarea>
+        <div class="talk-compose-row">
+          <label class="talk-anon"><input type="checkbox" id="talk-anon"> Ask anonymously</label>
+          <button type="button" class="btn-primary btn-small" id="talk-ask-btn">Ask</button>
+        </div>
+      </div>
+    </div>
+    <div id="talk-chat" class="hidden">
+      <p class="talk-private" id="talk-private-note">&#128274; Private: they can&rsquo;t see this chat.</p>
+      <div id="talk-chat-list" class="talk-list"></div>
+      <div class="talk-compose">
+        <textarea id="talk-chat-text" class="field-input" rows="2" maxlength="500" placeholder="Want to split this?"></textarea>
+        <div class="talk-compose-row talk-compose-row-end">
+          <button type="button" class="btn-primary btn-small" id="talk-chat-btn">Send</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
 <script src="theme-decor.js"></script>

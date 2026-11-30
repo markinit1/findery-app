@@ -1489,3 +1489,54 @@ input {
   background: #FBF3EA !important;
 }
 .santa-links { margin-top: 10px; }
+
+/* ============ QUESTIONS + GIVERS' CHAT ============ */
+.talk-link {
+  background: none;
+  border: none;
+  padding: 8px 0 0;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--walnut-light);
+  cursor: pointer;
+  width: 100%;
+  text-align: center;
+}
+.talk-link-new { color: #8A2A22; }
+.talk-card { max-width: 440px; max-height: 88vh; overflow-y: auto; }
+.talk-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.talk-head h3 { margin: 0 0 10px; font-size: 1.05rem; }
+.talk-close { background: none; border: none; font-size: 1.6rem; line-height: 1; color: var(--ink-soft); cursor: pointer; padding: 0 4px; }
+.talk-tabs { display: flex; gap: 6px; margin-bottom: 12px; background: var(--cream); padding: 4px; border-radius: var(--radius-sm); }
+.talk-tab {
+  flex: 1; background: none; border: none; padding: 8px; border-radius: 8px;
+  font: inherit; font-size: 0.85rem; font-weight: 600; color: var(--ink-soft); cursor: pointer;
+}
+.talk-tab.active { background: #fff; color: var(--walnut-dark); box-shadow: 0 1px 3px rgba(74, 46, 28, 0.15); }
+.talk-list { display: flex; flex-direction: column; gap: 10px; max-height: 46vh; overflow-y: auto; margin-bottom: 12px; }
+.talk-empty { color: var(--ink-soft); font-size: 0.85rem; margin: 4px 0; }
+.talk-q, .talk-msg {
+  background: var(--cream-light);
+  border: 1px solid rgba(139, 90, 52, 0.14);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+.talk-msg-mine { background: #F3EBDD; border-color: rgba(184, 134, 11, 0.3); margin-left: 24px; }
+.talk-msg:not(.talk-msg-mine) { margin-right: 24px; }
+.talk-meta { margin: 0 0 3px; font-size: 0.72rem; color: var(--ink-soft); font-weight: 600; }
+.talk-text { margin: 0; font-size: 0.9rem; color: var(--ink); white-space: pre-wrap; word-wrap: break-word; }
+.talk-answer { margin-top: 8px; padding: 8px 10px; background: var(--glass); border-radius: 8px; }
+.talk-waiting { margin: 6px 0 0; font-size: 0.76rem; color: var(--ink-soft); font-style: italic; }
+.talk-answer-form { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
+.talk-answer-form textarea { flex: 1; }
+.talk-compose textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.talk-compose-row { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; gap: 10px; }
+.talk-compose-row-end { justify-content: flex-end; }
+.talk-anon { font-size: 0.82rem; color: var(--ink-soft); display: flex; gap: 6px; align-items: center; }
+.talk-private {
+  margin: 0 0 10px; font-size: 0.8rem; font-weight: 600; color: #2F6B45;
+  background: #EEF5EF; border-radius: 8px; padding: 6px 10px;
+}
+.item-questions { margin: 4px 0 14px; }
+.item-questions .talk-q { margin-top: 8px; }

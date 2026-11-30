@@ -222,6 +222,7 @@ function render(listName, eventDate, items) {
   shareGrid.innerHTML = '';
   items.forEach(item => shareGrid.appendChild(buildShareCard(item)));
   shareGrid.classList.remove('hidden');
+  loadTalkCounts();
 }
 
 function buildShareCard(item) {
@@ -230,7 +231,7 @@ function buildShareCard(item) {
 
   const img = document.createElement('img');
   img.className = 'share-card-image';
-  img.src = item.imageUrl || 'icons/icon-96.png';
+  img.src = (item.imageUrl || 'icons/icon-96.png').replace(/^http:\/\//i, 'https://').replace(/^\/\//, 'https://');
   img.alt = item.name;
   img.onerror = () => { img.onerror = null; img.src = 'icons/icon-96.png'; };
   card.appendChild(img);
@@ -298,6 +299,14 @@ function buildShareCard(item) {
     body.appendChild(givenBtn);
     updateClaimBtn(claimBtn, claimState[item.id]);
   }
+
+  const talkBtn = document.createElement('button');
+  talkBtn.type = 'button';
+  talkBtn.className = 'talk-link';
+  talkBtn.dataset.itemId = item.id;
+  talkBtn.addEventListener('click', () => openTalk(item));
+  body.appendChild(talkBtn);
+  updateTalkLink(talkBtn, null);
 
   card.appendChild(body);
   return card;
@@ -411,3 +420,224 @@ async function toggleClaim(itemId, btn) {
 }
 
 init();
+
+
+// ===== Questions & givers-only chat =====
+const talkSheet = document.getElementById('talk-sheet');
+const talkTitle = document.getElementById('talk-title');
+const talkTabs = document.getElementById('talk-tabs');
+const talkQList = document.getElementById('talk-q-list');
+const talkAsk = document.getElementById('talk-ask');
+const talkAskText = document.getElementById('talk-ask-text');
+const talkAnon = document.getElementById('talk-anon');
+const talkAskBtn = document.getElementById('talk-ask-btn');
+const talkChatPane = document.getElementById('talk-chat');
+const talkQuestionsPane = document.getElementById('talk-questions');
+const talkChatList = document.getElementById('talk-chat-list');
+const talkChatText = document.getElementById('talk-chat-text');
+const talkChatBtn = document.getElementById('talk-chat-btn');
+let talkCounts = {};
+let talkItem = null;
+
+function talkQuery(extra) {
+  const params = new URLSearchParams({ shareId, ...extra });
+  if (!authToken) params.set('guestId', getGuestId());
+  return `/.netlify/functions/item-talk?${params.toString()}`;
+}
+
+function updateTalkLink(btn, count) {
+  if (isOwner) {
+    const n = count ? count.questions : 0;
+    btn.textContent = n ? `\u{1F4AC} Questions (${n}${count.unanswered ? `, ${count.unanswered} new` : ''})` : '';
+    btn.classList.toggle('hidden', !n);
+    btn.classList.toggle('talk-link-new', !!(count && count.unanswered));
+    return;
+  }
+  const bits = [];
+  if (count && count.questions) bits.push(`${count.questions} question${count.questions === 1 ? '' : 's'}`);
+  if (count && count.chat) bits.push(`${count.chat} in chat`);
+  btn.textContent = bits.length ? `\u{1F4AC} ${bits.join(' · ')}` : '\u{1F4AC} Ask or chat';
+}
+
+async function loadTalkCounts() {
+  try {
+    const res = await fetch(talkQuery({}), { headers: authHeaders() });
+    const data = await res.json();
+    if (!data.success) return;
+    talkCounts = data.counts || {};
+    document.querySelectorAll('.talk-link').forEach(btn => updateTalkLink(btn, talkCounts[btn.dataset.itemId]));
+  } catch (err) { /* counts are just a nicety */ }
+}
+
+function timeAgo(ms) {
+  if (!ms) return '';
+  const mins = Math.round((Date.now() - ms) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+function showTalkTab(tab) {
+  talkTabs.querySelectorAll('.talk-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  talkQuestionsPane.classList.toggle('hidden', tab !== 'questions');
+  talkChatPane.classList.toggle('hidden', tab !== 'chat');
+}
+talkTabs.addEventListener('click', (e) => {
+  const tab = e.target.closest('.talk-tab');
+  if (tab) showTalkTab(tab.dataset.tab);
+});
+document.getElementById('talk-close').addEventListener('click', () => talkSheet.classList.add('hidden'));
+talkSheet.addEventListener('click', (e) => { if (e.target === talkSheet) talkSheet.classList.add('hidden'); });
+
+async function openTalk(item) {
+  talkItem = item;
+  talkTitle.textContent = item.name;
+  const owner = ownerFirstName || 'They';
+  // The owner only ever sees questions; the chat tab doesn't exist for them.
+  talkTabs.classList.toggle('hidden', isOwner);
+  talkAsk.classList.toggle('hidden', isOwner);
+  document.getElementById('talk-tab-questions').textContent = isOwner ? 'Questions' : `Ask ${owner}`;
+  document.getElementById('talk-private-note').textContent = `\u{1F512} Private: ${owner} can’t see this chat.`;
+  talkAskText.placeholder = `Ask ${owner} something, like what size or color`;
+  showTalkTab('questions');
+  talkQList.innerHTML = '<p class="talk-empty">Loading…</p>';
+  talkChatList.innerHTML = '';
+  talkSheet.classList.remove('hidden');
+  await refreshTalk();
+}
+
+async function refreshTalk() {
+  if (!talkItem) return;
+  try {
+    const res = await fetch(talkQuery({ itemId: talkItem.id }), { headers: authHeaders() });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.reason);
+    renderQuestions(data.questions || []);
+    if (!isOwner) renderChat(data.chat || []);
+    const unanswered = (data.questions || []).filter(q => !q.answer).length;
+    talkCounts[talkItem.id] = { questions: (data.questions || []).length, unanswered, chat: (data.chat || []).length };
+    const btn = document.querySelector(`.talk-link[data-item-id="${CSS.escape(talkItem.id)}"]`);
+    if (btn) updateTalkLink(btn, talkCounts[talkItem.id]);
+  } catch (err) {
+    talkQList.innerHTML = '<p class="talk-empty">Couldn’t load this. Check your connection and try again.</p>';
+  }
+}
+
+function renderQuestions(questions) {
+  talkQList.innerHTML = '';
+  const owner = ownerFirstName || 'They';
+  if (!questions.length) {
+    talkQList.appendChild(el('p', 'talk-empty', isOwner ? 'No questions yet.' : `No questions yet. Ask ${owner} about size, color, or anything else.`));
+    return;
+  }
+  questions.forEach(q => {
+    const box = el('div', 'talk-q');
+    const head = el('p', 'talk-meta', `${q.mine ? 'You' : (q.by || 'Someone')}${q.anonymous ? ' (anonymous)' : ''} asked · ${timeAgo(q.askedAtMs)}`);
+    box.appendChild(head);
+    box.appendChild(el('p', 'talk-text', q.text));
+    if (q.answer) {
+      const ans = el('div', 'talk-answer');
+      ans.appendChild(el('p', 'talk-meta', `${isOwner ? 'You' : owner} answered`));
+      ans.appendChild(el('p', 'talk-text', q.answer));
+      box.appendChild(ans);
+    } else if (isOwner) {
+      const form = el('div', 'talk-answer-form');
+      const input = el('textarea', 'field-input');
+      input.rows = 2; input.maxLength = 500; input.placeholder = 'Your answer';
+      const btn = el('button', 'btn-primary btn-small', 'Answer');
+      btn.type = 'button';
+      btn.addEventListener('click', async () => {
+        const text = input.value.trim();
+        if (!text) return;
+        btn.disabled = true;
+        const ok = await postTalk({ action: 'answer', itemId: talkItem.id, questionId: q.id, text });
+        btn.disabled = false;
+        if (ok) refreshTalk();
+      });
+      form.appendChild(input);
+      form.appendChild(btn);
+      box.appendChild(form);
+    } else {
+      box.appendChild(el('p', 'talk-waiting', `Waiting for ${owner} to answer`));
+    }
+    talkQList.appendChild(box);
+  });
+}
+
+function renderChat(messages) {
+  talkChatList.innerHTML = '';
+  if (!messages.length) {
+    talkChatList.appendChild(el('p', 'talk-empty', 'Nothing here yet. Coordinate with the other givers, like splitting a bigger gift.'));
+    return;
+  }
+  messages.forEach(m => {
+    const row = el('div', 'talk-msg' + (m.mine ? ' talk-msg-mine' : ''));
+    row.appendChild(el('p', 'talk-meta', `${m.mine ? 'You' : m.by} · ${timeAgo(m.sentAtMs)}`));
+    row.appendChild(el('p', 'talk-text', m.text));
+    talkChatList.appendChild(row);
+  });
+  talkChatList.scrollTop = talkChatList.scrollHeight;
+}
+
+async function postTalk(payload) {
+  try {
+    const res = await fetch('/.netlify/functions/item-talk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showShareToast(data.reason === 'empty' ? 'Type something first.' : 'That didn’t send. Try again.');
+      return false;
+    }
+    return true;
+  } catch (err) {
+    showShareToast('That didn’t send. Check your connection and try again.');
+    return false;
+  }
+}
+
+async function guestFields(needName) {
+  if (authToken) return {};
+  const fields = { guestId: getGuestId() };
+  if (needName) fields.guestName = await getGuestName();
+  else fields.guestName = storageGet(GUEST_NAME_KEY) || '';
+  return fields;
+}
+
+talkAskBtn.addEventListener('click', async () => {
+  const text = talkAskText.value.trim();
+  if (!text || !talkItem) return;
+  const anonymous = talkAnon.checked;
+  talkAskBtn.disabled = true;
+  const ok = await postTalk({ action: 'ask', shareId, itemId: talkItem.id, text, anonymous, ...(await guestFields(!anonymous)) });
+  talkAskBtn.disabled = false;
+  if (ok) {
+    talkAskText.value = '';
+    talkAnon.checked = false;
+    showShareToast(`Sent. ${ownerFirstName || 'They'} will get your question${anonymous ? ' without your name' : ''}.`);
+    refreshTalk();
+  }
+});
+
+talkChatBtn.addEventListener('click', async () => {
+  const text = talkChatText.value.trim();
+  if (!text || !talkItem) return;
+  talkChatBtn.disabled = true;
+  const ok = await postTalk({ action: 'chat', shareId, itemId: talkItem.id, text, ...(await guestFields(true)) });
+  talkChatBtn.disabled = false;
+  if (ok) {
+    talkChatText.value = '';
+    refreshTalk();
+  }
+});

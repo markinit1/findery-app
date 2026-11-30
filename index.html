@@ -152,6 +152,11 @@
       </div>
     </div>
 
+    <div id="item-questions" class="item-questions hidden">
+      <p class="field-label">Questions about this item</p>
+      <div id="item-questions-list"></div>
+    </div>
+
     <div id="price-history-section" class="price-history-section hidden">
       <p class="field-label">Price history</p>
       <div id="price-history-chart" class="price-history-chart"></div>
@@ -194,7 +199,7 @@
         </div>
 
         <label class="field-label field-label-sub" for="item-image">or paste a direct image link</label>
-        <input type="url" id="item-image" class="field-input" placeholder="https://... (optional)">
+        <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" id="item-image" class="field-input" placeholder="https://... (optional)">
       </div>
 
       <label class="field-label" for="item-category">Category</label>

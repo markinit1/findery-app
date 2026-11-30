@@ -1,17 +1,21 @@
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const admin = require('firebase-admin');
-const cheerio = require('cheerio');
 
 admin.initializeApp();
 const db = admin.firestore();
+
+const { readProduct } = require('./priceParser');
 
 const DESKTOP_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
-// Same parsing strategy as the Netlify "paste a link" function: structured
-// data first (JSON-LD, Open Graph, microdata), then plain page-content
-// fallbacks for sites that don't tag anything cleanly.
+// Returns { price, status } where status is:
+//   'ok'       a price was read
+//   'blocked'  the store refused us (e.g. Amazon's robot check, or an error page)
+//   'no_price' the page loaded but had no readable price
+// The price reading itself is in priceParser.js, shared with the app's
+// paste-a-link parser so the two always agree.
 async function fetchProductData(targetUrl) {
   let html;
   try {
@@ -23,102 +27,18 @@ async function fetchProductData(targetUrl) {
       },
       redirect: 'follow'
     });
-    if (!pageResponse.ok) return null;
+    if (!pageResponse.ok) return { price: null, status: 'blocked' };
     html = await pageResponse.text();
   } catch (err) {
-    return null;
+    return { price: null, status: 'blocked' };
   }
-
   try {
-    const $ = cheerio.load(html);
-    const result = { name: null, price: null, imageUrl: null };
-
-    // 1. JSON-LD Product schema
-    $('script[type="application/ld+json"]').each((_, el) => {
-      if (result.name && result.price && result.imageUrl) return;
-      let parsed;
-      try {
-        parsed = JSON.parse($(el).contents().text());
-      } catch (e) {
-        return;
-      }
-      const candidates = Array.isArray(parsed) ? parsed : [parsed];
-      for (const item of candidates) {
-        const nodes = item['@graph'] ? item['@graph'] : [item];
-        for (const node of nodes) {
-          const types = Array.isArray(node['@type']) ? node['@type'] : [node['@type']];
-          if (!types.includes('Product')) continue;
-          if (!result.name && typeof node.name === 'string') result.name = node.name;
-          if (!result.imageUrl && node.image) {
-            if (typeof node.image === 'string') result.imageUrl = node.image;
-            else if (Array.isArray(node.image) && node.image.length) {
-              result.imageUrl = typeof node.image[0] === 'string' ? node.image[0] : node.image[0].url;
-            } else if (node.image.url) result.imageUrl = node.image.url;
-          }
-          if (!result.price && node.offers) {
-            // If several offers are listed, use the lowest — that's the
-            // sale price when a regular price is listed alongside it.
-            const offers = Array.isArray(node.offers) ? node.offers : [node.offers];
-            const candidates = offers
-              .map(o => parseFloat(o && (o.price || o.lowPrice)))
-              .filter(n => !isNaN(n));
-            if (candidates.length) result.price = Math.min(...candidates);
-          }
-        }
-      }
-    });
-
-    // 2. Open Graph / meta fallbacks
-    if (!result.price) {
-      result.price =
-        $('meta[property="product:price:amount"]').attr('content') ||
-        $('meta[property="og:price:amount"]').attr('content') ||
-        null;
-    }
-
-    // 3. Microdata fallback (eBay and older platforms)
-    if (!result.price) {
-      const priceEl = $('[itemprop="price"]').first();
-      if (priceEl.length) result.price = priceEl.attr('content') || priceEl.text();
-    }
-
-    // 4. Plain page-content fallback
-    if (!result.price) {
-      const $content = cheerio.load(html);
-      $content('script, style, nav, header, footer, noscript').remove();
-    // Also drop crossed-out / "was" / compare-at prices, so a page showing
-    // "$150.00 $90.00" reads as $90.00 and not the old price.
-    $content('s, del, strike, [class*="compare"], [class*="was-"], [class*="old-price"], [class*="regular-price"], [class*="line-through"]').remove();
-      const fullBodyText = $content('body').text();
-
-      // Scope to content starting at the product heading, so site-wide
-      // header/nav promo banners never get mistaken for the real price.
-      const h1Text = $content('h1').first().text().trim();
-      let scanText = fullBodyText;
-      if (h1Text) {
-        const idx = fullBodyText.indexOf(h1Text);
-        if (idx !== -1) scanText = fullBodyText.slice(idx);
-      }
-
-      const usMatch = scanText.match(/US\s?\$\s?[\d,]+\.\d{2}/);
-      const allMatches = scanText.match(/\$\s?\d{1,5}(?:,\d{3})*(?:\.\d{2})?/g);
-      if (usMatch) {
-        result.price = usMatch[0];
-      } else if (allMatches && allMatches.length) {
-        // First match after the heading — proximity to the title is the
-        // strongest relevance signal, not raw frequency.
-        result.price = allMatches[0];
-      }
-    }
-
-    if (result.price) {
-      const match = String(result.price).match(/[\d,.]+/);
-      result.price = match ? parseFloat(match[0].replace(/,/g, '')) : null;
-    }
-
-    return result;
+    const product = readProduct(html, targetUrl);
+    if (product.blocked) return { price: null, status: 'blocked' };
+    if (typeof product.price !== 'number') return { price: null, status: 'no_price' };
+    return { price: product.price, status: 'ok' };
   } catch (err) {
-    return null;
+    return { price: null, status: 'no_price' };
   }
 }
 
@@ -144,7 +64,7 @@ exports.checkPrices = onSchedule(
         const parsed = await fetchProductData(data.url);
         const now = admin.firestore.FieldValue.serverTimestamp();
 
-        if (parsed && parsed.price !== null && parsed.price !== undefined) {
+        if (parsed.status === 'ok') {
           const newPrice = parsed.price;
           const currentPrice = data.price;
           const changed = currentPrice === null || currentPrice === undefined || newPrice !== currentPrice;
@@ -158,21 +78,22 @@ exports.checkPrices = onSchedule(
             await doc.ref.update({
               price: newPrice,
               previousPrice: currentPrice ?? null,
-              priceCheckedAt: now
+              priceCheckedAt: now,
+              priceCheckStatus: 'ok'
             });
 
-            // Only notify on genuine drops — not increases, and not the
+            // Only notify on genuine drops: not increases, and not the
             // first-ever price recorded for an item (currentPrice null).
             if (typeof currentPrice === 'number' && newPrice < currentPrice) {
               await sendPriceDropNotification(doc, data, currentPrice, newPrice);
             }
           } else {
-            await doc.ref.update({ priceCheckedAt: now });
+            await doc.ref.update({ priceCheckedAt: now, priceCheckStatus: 'ok' });
           }
         } else {
-          // Couldn't get a price this run (site blocked us, page changed, etc.)
-          // — still record that we tried, so "last checked" stays honest.
-          await doc.ref.update({ priceCheckedAt: now });
+          // Couldn't get a price this run. Record why, so the app can say
+          // "Amazon blocks price checks" instead of a misleading "last checked".
+          await doc.ref.update({ priceCheckedAt: now, priceCheckStatus: parsed.status });
         }
       } catch (err) {
         console.error(`Error checking item ${doc.id}:`, err.message);

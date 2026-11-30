@@ -483,7 +483,7 @@ function buildItemCard(item) {
   if (item.imageUrl) {
     const img = document.createElement('img');
     img.className = 'item-card-image';
-    img.src = item.imageUrl;
+    img.src = secureImageSrc(item.imageUrl);
     img.alt = item.name;
     img.onerror = () => { img.replaceWith(buildImagePlaceholder()); };
     mediaWrap.appendChild(img);
@@ -625,23 +625,27 @@ checkPriceNowBtn.addEventListener('click', async () => {
         await itemRef.update({
           price: newPrice,
           previousPrice: typeof currentPrice === 'number' ? currentPrice : null,
-          priceCheckedAt: now
+          priceCheckedAt: now,
+          priceCheckStatus: 'ok'
         });
         itemPriceInput.value = newPrice;
         checkPriceNowBtn.textContent = changed && currentPrice != null && newPrice < currentPrice
           ? 'Price dropped — updated!'
           : 'Updated';
       } else {
-        await itemRef.update({ priceCheckedAt: now });
+        await itemRef.update({ priceCheckedAt: now, priceCheckStatus: 'ok' });
         checkPriceNowBtn.textContent = 'No change';
       }
 
       // Reflect the fresh data immediately, without waiting on the live listener.
-      updatePriceCheckStatus({ ...currentItem, price: newPrice, previousPrice: currentItem.price, priceCheckedAt: { toDate: () => new Date() } });
+      updatePriceCheckStatus({ ...currentItem, price: newPrice, previousPrice: currentItem.price, priceCheckStatus: 'ok', priceCheckedAt: { toDate: () => new Date() } });
       loadPriceHistory(editingItemId);
     } else {
-      await itemRef.update({ priceCheckedAt: now });
-      checkPriceNowBtn.textContent = "Couldn't find a price";
+      const blocked = data.reason === 'blocked' || data.reason === 'fetch_failed' || /amazon|ebay/i.test(data.store || '');
+      const status = blocked ? 'blocked' : 'no_price';
+      await itemRef.update({ priceCheckedAt: now, priceCheckStatus: status });
+      updatePriceCheckStatus({ ...currentItem, priceCheckStatus: status, priceCheckedAt: { toDate: () => new Date() } });
+      checkPriceNowBtn.textContent = blocked ? `${data.store || 'Store'} blocks price checks` : "Couldn't find a price";
     }
   } catch (err) {
     console.error('Manual price check error:', err);
@@ -800,7 +804,13 @@ function updatePriceCheckStatus(item) {
   const checkedDate = item.priceCheckedAt.toDate ? item.priceCheckedAt.toDate() : new Date(item.priceCheckedAt);
   const relative = formatRelativeDate(checkedDate);
 
-  if (typeof item.previousPrice === 'number' && typeof item.price === 'number' && item.previousPrice !== item.price) {
+  // priceCheckStatus is set by the 12-hour checker: 'ok', 'blocked'
+  // (the store refused, e.g. Amazon), or 'no_price' (page read, no price found).
+  if (item.priceCheckStatus === 'blocked') {
+    priceCheckStatus.textContent = `${item.store || 'This store'} blocks automatic price checks, so sales won't show up here. Check the price yourself now and then.`;
+  } else if (item.priceCheckStatus === 'no_price') {
+    priceCheckStatus.textContent = `Couldn't find a price on that page when checked ${relative}. Update it yourself if it changed.`;
+  } else if (typeof item.previousPrice === 'number' && typeof item.price === 'number' && item.previousPrice !== item.price) {
     const direction = item.previousPrice > item.price ? 'dropped' : 'went up';
     priceCheckStatus.textContent = `Price ${direction} from $${item.previousPrice.toFixed(2)} — last checked ${relative}.`;
   } else {
@@ -874,6 +884,102 @@ giftUndoBtn.addEventListener('click', async () => {
   }
 });
 
+// ===== Questions people asked about your item (Drop 6) =====
+const itemQuestions = document.getElementById('item-questions');
+const itemQuestionsList = document.getElementById('item-questions-list');
+
+async function loadItemQuestions(itemId) {
+  itemQuestions.classList.add('hidden');
+  itemQuestionsList.innerHTML = '';
+  try {
+    const token = await currentUser.getIdToken();
+    const res = await fetch(`/.netlify/functions/item-talk?itemId=${encodeURIComponent(itemId)}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const data = await res.json();
+    if (!data.success || !data.questions.length || editingItemId !== itemId) return;
+    data.questions.forEach(q => itemQuestionsList.appendChild(buildQuestionCard(itemId, q)));
+    itemQuestions.classList.remove('hidden');
+  } catch (err) {
+    // Questions are optional extras; the item screen works without them.
+  }
+}
+
+function buildQuestionCard(itemId, q) {
+  const box = document.createElement('div');
+  box.className = 'talk-q';
+  const meta = document.createElement('p');
+  meta.className = 'talk-meta';
+  meta.textContent = `${q.by || 'Someone'}${q.anonymous ? ' (anonymous)' : ''} asked`;
+  const text = document.createElement('p');
+  text.className = 'talk-text';
+  text.textContent = q.text;
+  box.appendChild(meta);
+  box.appendChild(text);
+  if (q.answer) {
+    const ans = document.createElement('div');
+    ans.className = 'talk-answer';
+    ans.innerHTML = '<p class="talk-meta">You answered</p>';
+    const at = document.createElement('p');
+    at.className = 'talk-text';
+    at.textContent = q.answer;
+    ans.appendChild(at);
+    box.appendChild(ans);
+  } else {
+    const form = document.createElement('div');
+    form.className = 'talk-answer-form';
+    const input = document.createElement('textarea');
+    input.className = 'field-input';
+    input.rows = 2;
+    input.maxLength = 500;
+    input.placeholder = 'Your answer (everyone in the circle sees it)';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-primary btn-small';
+    btn.textContent = 'Answer';
+    btn.addEventListener('click', async () => {
+      const value = input.value.trim();
+      if (!value) return;
+      btn.disabled = true;
+      try {
+        const token = await currentUser.getIdToken();
+        const res = await fetch('/.netlify/functions/item-talk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ action: 'answer', itemId, questionId: q.id, text: value })
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.reason);
+        loadItemQuestions(itemId);
+      } catch (err) {
+        btn.disabled = false;
+        showToast("Couldn't send your answer", 'Check your connection and try again.');
+      }
+    });
+    form.appendChild(input);
+    form.appendChild(btn);
+    box.appendChild(form);
+  }
+  return box;
+}
+
+// A question notification links to /?item=<id>; open that item once loaded.
+(function openItemFromLink() {
+  const params = new URLSearchParams(window.location.search);
+  const itemId = params.get('item');
+  if (!itemId) return;
+  params.delete('item');
+  const rest = params.toString();
+  window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+  let tries = 0;
+  const timer = setInterval(() => {
+    tries++;
+    const found = typeof allItems !== 'undefined' && allItems.find(i => i.id === itemId);
+    if (found) { clearInterval(timer); openItemModal(found); }
+    else if (tries > 40) clearInterval(timer);
+  }, 250);
+})();
+
 function openItemModal(item) {
   editingItemId = item ? item.id : null;
 
@@ -890,14 +996,16 @@ function openItemModal(item) {
     itemImageInput.value = item.imageUrl || '';
     itemNotesInput.value = item.notes || '';
     itemCategorySelect.value = userCategories.includes(item.category) ? item.category : userCategories[0];
-    showImagePreview(item.imageUrl || null);
+    showImagePreview(secureImageSrc(item.imageUrl) || null);
     updatePriceCheckStatus(item);
     loadPriceHistory(item.id);
     checkPriceNowBtn.classList.toggle('hidden', !item.url);
     checkPriceNowBtn.disabled = false;
     checkPriceNowBtn.textContent = 'Check price now';
     renderGiftSection(item);
+    loadItemQuestions(item.id);
   } else {
+    itemQuestions.classList.add('hidden');
     giftSection.classList.add('hidden');
     itemModalHeading.textContent = 'Add a find';
     itemSaveBtn.textContent = 'Save find';
@@ -1009,12 +1117,32 @@ function setParseStatus(message, type) {
   parseStatus.className = `parse-status status-${type}`;
 }
 
+// Shared links often come wrapped in text ("I'm sharing the love with you!
+// Check out ... https://..."). Use just the first web link in what was pasted.
+function extractFirstUrl(text) {
+  const match = String(text || '').match(/https?:\/\/[^\s<>"']+/i);
+  return match ? match[0].replace(/[),.!?;:'"\]]+$/, '') : null;
+}
+
+// Photos must load over https inside the app; upgrade older http:// links.
+function secureImageSrc(src) {
+  if (!src || typeof src !== 'string') return src;
+  if (src.startsWith('//')) return 'https:' + src;
+  return src.replace(/^http:\/\//i, 'https://');
+}
+
 parseUrlBtn.addEventListener('click', async () => {
-  const url = parseUrlInput.value.trim();
-  if (!url) {
+  const pasted = parseUrlInput.value.trim();
+  if (!pasted) {
     setParseStatus('Paste a product link above first.', 'error');
     return;
   }
+  const url = extractFirstUrl(pasted);
+  if (!url) {
+    setParseStatus("That doesn't include a web link. Copy the product's link and paste it here.", 'error');
+    return;
+  }
+  parseUrlInput.value = url;
 
   parseUrlBtn.disabled = true;
   setParseStatus('Fetching details…', 'loading');
@@ -1032,10 +1160,11 @@ parseUrlBtn.addEventListener('click', async () => {
       if (data.price !== null && data.price !== undefined) itemPriceInput.value = data.price;
       if (data.store) itemStoreInput.value = data.store;
       if (data.imageUrl) {
-        itemImageInput.value = data.imageUrl;
-        showImagePreview(data.imageUrl);
+        const img = secureImageSrc(data.imageUrl);
+        itemImageInput.value = img;
+        showImagePreview(img);
       }
-      itemUrlInput.value = url;
+      itemUrlInput.value = data.url || url;
 
       const filledParts = [
         data.name && 'name',
@@ -1050,8 +1179,12 @@ parseUrlBtn.addEventListener('click', async () => {
         'success'
       );
     } else {
-      itemUrlInput.value = url;
-      setParseStatus("Couldn't read that page automatically — go ahead and fill in the details below.", 'error');
+      itemUrlInput.value = data.url || url;
+      if (data.store && !itemStoreInput.value) itemStoreInput.value = data.store;
+      const blockedStore = /amazon|ebay/i.test(data.store || '') || data.reason === 'blocked';
+      setParseStatus(blockedStore
+        ? `${data.store || 'This store'} doesn't let Findery read its pages, so fill in the name and price yourself. Findery can't check its price for sales, either.`
+        : "Couldn't read that page automatically — go ahead and fill in the details below.", 'error');
     }
   } catch (err) {
     console.error('URL parse error:', err);
@@ -1078,7 +1211,7 @@ itemForm.addEventListener('submit', async (e) => {
     price: itemPriceInput.value !== '' ? Number(itemPriceInput.value) : null,
     store: itemStoreInput.value.trim(),
     url: itemUrlInput.value.trim(),
-    imageUrl: itemImageInput.value.trim(),
+    imageUrl: secureImageSrc(itemImageInput.value.trim()),
     category: itemCategorySelect.value || 'Uncategorized',
     notes: itemNotesInput.value.trim(),
   };
