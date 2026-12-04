@@ -19,7 +19,7 @@ firebase.initializeApp({
 // would show every price-drop alert twice.
 firebase.messaging();
 
-const CACHE_NAME = 'findery-shell-v30';
+const CACHE_NAME = 'findery-shell-v31';
 const APP_SHELL = [
   '/',
   '/index.html',

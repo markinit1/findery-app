@@ -313,7 +313,7 @@ function buildShareCard(item) {
   if (authToken && !isOwner && item.name) {
     const cheaperBtn = document.createElement('button');
     cheaperBtn.type = 'button';
-    cheaperBtn.className = 'talk-link cheaper-link';
+    cheaperBtn.className = 'cheaper-link';
     cheaperBtn.textContent = '\u{1F50D} Find it cheaper';
     cheaperBtn.addEventListener('click', () => {
       window.FinderyBetterPrice.open({
