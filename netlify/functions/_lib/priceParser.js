@@ -349,6 +349,28 @@ function activeNow(o, now) {
   return true;
 }
 
+// The store's own product number for this page (Shopify), e.g. 7633027596336.
+function pageProductId(html) {
+  const pats = [
+    /ShopifyAnalytics\.meta\s*=\s*[\s\S]{0,600}?"product"\s*:\s*\{\s*"id"\s*:\s*"?(\d{6,})/,
+    /"rid"\s*:\s*(\d{6,})\s*,\s*"rtyp"\s*:\s*"product"/,
+    /"rtyp"\s*:\s*"product"\s*,\s*"rid"\s*:\s*(\d{6,})/,
+    /gid:\/\/shopify\/Product\/(\d{6,})/
+  ];
+  for (const re of pats) { const m = html.match(re); if (m) return m[1]; }
+  return null;
+}
+
+function idListIncludes(list, id) {
+  if (!Array.isArray(list) || !id) return false;
+  return list.some(x => String(x) === id || String(x) === `gid://shopify/Product/${id}`);
+}
+
+function entryIncludes(entry, handle, productId) {
+  return listIncludes(entry.products, handle) || idListIncludes(entry.productIds, productId) ||
+    idListIncludes(entry.products, productId);
+}
+
 function listIncludes(list, handle) {
   if (!Array.isArray(list)) return false;
   return list.some(p => {
@@ -395,7 +417,8 @@ function abraSalePrice(html, pageUrl, regularPrice, now = Date.now()) {
   if (typeof regularPrice !== 'number' || !(regularPrice > 0) || html.indexOf('publicPromotion') < 0) return null;
   const promo = extractPromotion(html);
   const handle = handleFromUrl(pageUrl);
-  if (!promo || !handle || !activeNow(promo, now)) return null;
+  const productId = pageProductId(html);
+  if (!promo || !(handle || productId) || !activeNow(promo, now)) return null;
   let best = null;
   for (const disc of discountsOf(promo)) {
     if (!/automatic/i.test(String(disc.typeName || disc.type || ''))) continue; // codes need typing in at checkout
@@ -405,7 +428,7 @@ function abraSalePrice(html, pageUrl, regularPrice, now = Date.now()) {
     const entries = Array.isArray(dv.productDiscounts) ? dv.productDiscounts : [dv];
     for (const entry of entries) {
       if (!activeNow({ startsAt: entry.startsAt, endsAt: entry.endsAt }, now)) continue;
-      const applies = String(entry.type || '').toUpperCase() === 'ALL' || listIncludes(entry.products, handle);
+      const applies = String(entry.type || '').toUpperCase() === 'ALL' || entryIncludes(entry, handle, productId);
       if (!applies || hasRequirement(entry)) continue;
       const v = readValue(entry);
       if (!v) continue;
@@ -437,7 +460,19 @@ function abraSummary(html, pageUrl) {
   const promo = extractPromotion(html);
   if (!promo) return { found: true, parsed: false };
   const handle = handleFromUrl(pageUrl);
-  return { found: true, parsed: true, handle, promotion: compact(promo, handle) };
+  const productId = pageProductId(html);
+  const tiers = [];
+  for (const disc of discountsOf(promo)) {
+    const dv = disc.discountValue || {};
+    (Array.isArray(dv.productDiscounts) ? dv.productDiscounts : []).forEach((entry, i) => {
+      tiers.push({
+        discount: disc.title, tier: i + 1, value: entry.value,
+        byHandle: listIncludes(entry.products, handle), byProductId: idListIncludes(entry.productIds, productId),
+        otherKeys: Object.keys(entry).filter(k => !/^(products|productIds|value)$/.test(k))
+      });
+    });
+  }
+  return { found: true, parsed: true, handle, productId, tiers, promotion: compact(promo, handle) };
 }
 
 function readProduct(html, pageUrl, debug) {
