@@ -144,6 +144,19 @@
     <p id="price-check-status" class="price-check-status hidden"></p>
     <button type="button" id="check-price-now-btn" class="btn-ghost check-price-btn hidden">Check price now</button>
 
+    <!-- A sale the price checker can't see (e.g. added by a script after the page loads) -->
+    <div id="manual-sale" class="manual-sale hidden">
+      <button type="button" class="link-btn" id="manual-sale-open">I'm seeing a lower price</button>
+      <div id="manual-sale-form" class="manual-sale-form hidden">
+        <p class="manual-sale-help">Enter the price you see. Findery keeps it for 2 weeks, or until the store's own price drops below it.</p>
+        <div class="manual-sale-row">
+          <input type="number" id="manual-sale-input" class="field-input" step="0.01" min="0" inputmode="decimal" placeholder="75.00" aria-label="Sale price you're seeing">
+          <button type="button" id="manual-sale-save" class="btn-primary btn-small">Use this price</button>
+        </div>
+      </div>
+      <p id="manual-sale-active" class="manual-sale-active hidden"><span id="manual-sale-text"></span> <button type="button" class="link-btn" id="manual-sale-clear">Clear</button></p>
+    </div>
+
     <!-- Send this find to a friend or someone in your circles (saved items only) -->
     <div class="item-extra-actions">
       <button type="button" class="btn-ghost send-to-btn hidden" id="better-price-btn">&#128269; Find a better price</button>

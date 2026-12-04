@@ -1717,3 +1717,12 @@ body.bp-open { overflow: hidden; }
   cursor: pointer;
   white-space: nowrap;
 }
+
+/* ============ MANUAL SALE PRICE ============ */
+.manual-sale { text-align: center; margin: -4px 0 10px; }
+.manual-sale .link-btn { font-size: 0.84rem; }
+.manual-sale-form { text-align: left; margin-top: 8px; background: #FBF5EC; border: 1px solid rgba(184, 134, 11, 0.28); border-radius: var(--radius-sm); padding: 10px 12px; }
+.manual-sale-help { margin: 0 0 8px; font-size: 0.8rem; color: #7A6553; line-height: 1.4; }
+.manual-sale-row { display: flex; gap: 8px; align-items: center; }
+.manual-sale-row .field-input { flex: 1; margin: 0; }
+.manual-sale-active { margin: 0; font-size: 0.82rem; color: #2F6234; }

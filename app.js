@@ -671,10 +671,20 @@ checkPriceNowBtn.addEventListener('click', async () => {
     const currentItem = allItems.find(i => i.id === editingItemId) || {};
     const now = firebase.firestore.FieldValue.serverTimestamp();
 
-    if (data.success && typeof data.price === 'number') {
+    const decision = data.success && typeof data.price === 'number' ? resolveStorePrice(currentItem, data.price) : null;
+    if (decision && decision.keep) {
+      // The store still shows a higher price than the sale you entered.
+      await itemRef.update({ priceCheckedAt: now, priceCheckStatus: 'ok' });
+      checkPriceNowBtn.textContent = `Store shows $${data.price.toFixed(2)}; keeping your sale price`;
+      updatePriceCheckStatus({ ...currentItem, priceCheckStatus: 'ok', priceCheckedAt: { toDate: () => new Date() } });
+    } else if (data.success && typeof data.price === 'number') {
       const newPrice = data.price;
       const currentPrice = currentItem.price;
       const changed = typeof currentPrice !== 'number' || newPrice !== currentPrice;
+      if (decision && decision.clearManual) {
+        await itemRef.update({ manualSale: firebase.firestore.FieldValue.delete() });
+        renderManualSale({ ...currentItem, manualSale: null });
+      }
 
       if (changed) {
         await itemRef.collection('priceHistory').add({
@@ -893,6 +903,95 @@ newCategoryInput.addEventListener('keydown', (e) => {
 });
 
 // ===== Add / edit item modal =====
+// ===== "I'm seeing a lower price" (manual sale price) =====
+// Some stores add their sale price with a script after the page loads, so the
+// checker only ever sees the regular price. A manual sale price wins over the
+// checker's reading for 2 weeks, or until the store's own price drops below it.
+const MANUAL_SALE_DAYS = 14;
+const manualSaleBox = document.getElementById('manual-sale');
+const manualSaleOpen = document.getElementById('manual-sale-open');
+const manualSaleForm = document.getElementById('manual-sale-form');
+const manualSaleInput = document.getElementById('manual-sale-input');
+const manualSaleSave = document.getElementById('manual-sale-save');
+const manualSaleActive = document.getElementById('manual-sale-active');
+const manualSaleText = document.getElementById('manual-sale-text');
+const manualSaleClear = document.getElementById('manual-sale-clear');
+
+function activeManualSale(item) {
+  const m = item && item.manualSale;
+  return m && typeof m.price === 'number' && typeof m.untilMs === 'number' && Date.now() < m.untilMs ? m : null;
+}
+
+// Same rule as the 12-hour checker: what should a freshly read store price do?
+function resolveStorePrice(item, storePrice) {
+  const m = activeManualSale(item);
+  if (m && storePrice >= m.price) return { keep: true };
+  return { keep: false, clearManual: !!(item && item.manualSale) };
+}
+
+function renderManualSale(item) {
+  manualSaleForm.classList.add('hidden');
+  if (!item || !item.id) { manualSaleBox.classList.add('hidden'); return; }
+  manualSaleBox.classList.remove('hidden');
+  const m = activeManualSale(item);
+  if (m) {
+    const until = new Date(m.untilMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    manualSaleText.textContent = `Using the sale price you entered ($${m.price.toFixed(2)}) until ${until}.`;
+    manualSaleActive.classList.remove('hidden');
+    manualSaleOpen.classList.add('hidden');
+  } else {
+    manualSaleActive.classList.add('hidden');
+    manualSaleOpen.classList.remove('hidden');
+  }
+}
+
+manualSaleOpen.addEventListener('click', () => {
+  manualSaleForm.classList.toggle('hidden');
+  if (!manualSaleForm.classList.contains('hidden')) manualSaleInput.focus();
+});
+
+manualSaleSave.addEventListener('click', async () => {
+  const item = allItems.find(i => i.id === editingItemId);
+  const price = Math.round(parseFloat(manualSaleInput.value) * 100) / 100;
+  if (!item || !(price > 0)) { manualSaleInput.focus(); return; }
+  manualSaleSave.disabled = true;
+  try {
+    const itemRef = db.collection('users').doc(currentUser.uid).collection('items').doc(item.id);
+    const now = firebase.firestore.FieldValue.serverTimestamp();
+    const oldPrice = typeof item.price === 'number' ? item.price : null;
+    const manualSale = { price, setAtMs: Date.now(), untilMs: Date.now() + MANUAL_SALE_DAYS * 86400000, regularPrice: oldPrice };
+    if (oldPrice !== price) {
+      await itemRef.collection('priceHistory').add({ price, previousPrice: oldPrice, checkedAt: now, manual: true });
+    }
+    await itemRef.update({ price, previousPrice: oldPrice, manualSale });
+    itemPriceInput.value = price;
+    Object.assign(item, { price, previousPrice: oldPrice, manualSale });
+    const updated = item;
+    renderManualSale(updated);
+    loadPriceHistory(item.id);
+    manualSaleInput.value = '';
+  } catch (err) {
+    showToast("Couldn't save that price", 'Check your connection and try again.');
+  } finally {
+    manualSaleSave.disabled = false;
+  }
+});
+
+manualSaleClear.addEventListener('click', async () => {
+  const item = allItems.find(i => i.id === editingItemId);
+  if (!item) return;
+  try {
+    await db.collection('users').doc(currentUser.uid).collection('items').doc(item.id)
+      .update({ manualSale: firebase.firestore.FieldValue.delete() });
+    delete item.manualSale;
+    renderManualSale(item);
+    // Go back to whatever the store's page says.
+    if (itemUrlInput.value.trim()) checkPriceNowBtn.click();
+  } catch (err) {
+    showToast("Couldn't clear that", 'Check your connection and try again.');
+  }
+});
+
 function updatePriceCheckStatus(item) {
   if (!item || !item.priceCheckedAt) {
     priceCheckStatus.classList.add('hidden');
@@ -1145,7 +1244,9 @@ function openItemModal(item) {
     loadItemQuestions(item.id);
     sendToBtn.classList.remove('hidden');
     betterPriceBtn.classList.remove('hidden');
+    renderManualSale(item);
   } else {
+    renderManualSale(null);
     itemQuestions.classList.add('hidden');
     sendToBtn.classList.add('hidden');
     betterPriceBtn.classList.add('hidden');
