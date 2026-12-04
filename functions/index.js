@@ -33,6 +33,21 @@ function looksBlocked(html, $) {
 
 // Price-looking amounts in text, skipping discount amounts like "Save $20"
 // or "$10 off", which are not what you'd pay.
+// "Comp. Value", "Compare at", "MSRP", "List price", "Valued at": a reference
+// price the store compares against, never the price you'd pay.
+function isComparisonPrice(before, after) {
+  // Label right after the price: "$100 Comp. Value", "$200 MSRP".
+  if (/^\s*(comp\.?(arable)?\s*value|comp\.?\s*val\b|msrp|list price|retail value)/.test(after)) return true;
+  // Label right before the price: "Comp. Value $125", "Compare at $80" - unless
+  // that label belongs to a price just before it ("$100 Comp. Value $19.99").
+  const m = before.match(/(comp\.?(arable)?\s*value|compare at|compare to|msrp|list price|retail value|valued at|value:)[:\s]*$/);
+  if (m) {
+    const ahead = before.slice(0, before.length - m[0].length);
+    if (!/\$\s?\d[\d,]*(\.\d{2})?\s*$/.test(ahead)) return true;
+  }
+  return false;
+}
+
 // Like pricesInText, but with where each price sits in the text.
 function pricesWithPositions(text) {
   const out = [];
@@ -43,6 +58,7 @@ function pricesWithPositions(text) {
     const after = text.slice(re.lastIndex, re.lastIndex + 12).toLowerCase();
     if (/save\s*$|you save\s*$|off\s*$|savings:?\s*$|discount:?\s*$|over\s*$|orders?\s*$/.test(before)) continue;
     if (/^\s*off\b/.test(after)) continue;
+    if (isComparisonPrice(text.slice(Math.max(0, m.index - 40), m.index).toLowerCase(), text.slice(re.lastIndex, re.lastIndex + 24).toLowerCase())) continue;
     // Installments: "4 payments of $37.25", "$25/mo", "or $12 a month".
     if (/(payments?|installments?)\s+of\s*$|\bor\s*$/.test(before) || /^\s*(\/\s*mo|a month|per month|\/month|x\s*\d)/.test(after)) continue;
     const n = toNumber(m[2]);
@@ -81,9 +97,11 @@ function pricesInText(text) {
   let m;
   while ((m = re.exec(text))) {
     const before = text.slice(Math.max(0, m.index - 14), m.index).toLowerCase();
-    const after = text.slice(re.lastIndex, re.lastIndex + 8).toLowerCase();
+    const after = text.slice(re.lastIndex, re.lastIndex + 24).toLowerCase();
+    const longBefore = text.slice(Math.max(0, m.index - 40), m.index).toLowerCase();
     if (/save\s*$|you save\s*$|off\s*$|savings:?\s*$|discount:?\s*$|over\s*$|orders?\s*$/.test(before)) continue;
     if (/^\s*off\b/.test(after)) continue;
+    if (isComparisonPrice(longBefore, after)) continue;
     const n = toNumber(m[2]);
     if (n !== null) out.push(n);
   }
@@ -361,7 +379,15 @@ exports.checkPrices = onSchedule(
         const parsed = await fetchProductData(data.url);
         const now = admin.firestore.FieldValue.serverTimestamp();
 
-        if (parsed.status === 'ok') {
+        // A sale price the user entered ("I'm seeing a lower price") wins for
+        // 2 weeks, unless the store's own price drops below it.
+        const manual = data.manualSale;
+        const manualActive = manual && typeof manual.price === 'number' && typeof manual.untilMs === 'number' && Date.now() < manual.untilMs;
+
+        if (parsed.status === 'ok' && manualActive && parsed.price >= manual.price) {
+          await doc.ref.update({ priceCheckedAt: now, priceCheckStatus: 'ok' });
+        } else if (parsed.status === 'ok') {
+          if (manual) await doc.ref.update({ manualSale: admin.firestore.FieldValue.delete() });
           const newPrice = parsed.price;
           const currentPrice = data.price;
           const changed = currentPrice === null || currentPrice === undefined || newPrice !== currentPrice;
