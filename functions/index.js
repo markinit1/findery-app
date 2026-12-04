@@ -259,6 +259,185 @@ function readVisibleText(html) {
   return { price: prices[0], saleHint, nearby, windowText };
 }
 
+// Abra promotions (a Shopify discount add-on). Some stores, like DUX, run an
+// automatic sale through Abra: the page arrives at full price and a script
+// swaps in the sale price a moment later. The promotion itself is written into
+// the page as window.Abra.publicPromotion, so we can read it and work out the
+// sale price ourselves.
+//
+// abraSalePrice(html, pageUrl, regularPrice) -> { price, title, percent, amount } | null
+// abraSummary(html, pageUrl) -> compact description for the price diagnostic
+
+function readJsStringLiteral(src, start) {
+  const q = src[start];
+  let i = start + 1;
+  let out = '';
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '\\') { out += c + (src[i + 1] || ''); i += 2; continue; }
+    if (c === q) return { raw: out, end: i + 1 };
+    out += c;
+    i++;
+  }
+  return null;
+}
+
+function decodeLiteral(raw, quote) {
+  // Turn the inside of a JS string literal into its value, via JSON rules.
+  let body = raw;
+  if (quote === "'") body = body.replace(/\\'/g, "'").replace(/(^|[^\\])"/g, '$1\\"');
+  if (quote === '`') body = body.replace(/\\`/g, '`').replace(/(^|[^\\])"/g, '$1\\"');
+  return JSON.parse('"' + body + '"');
+}
+
+function readBalancedObject(src, start) {
+  let depth = 0;
+  let inStr = null;
+  for (let i = start; i < src.length; i++) {
+    const c = src[i];
+    if (inStr) {
+      if (c === '\\') { i++; continue; }
+      if (c === inStr) inStr = null;
+      continue;
+    }
+    if (c === '"' || c === "'") { inStr = c; continue; }
+    if (c === '{') depth++;
+    else if (c === '}') { depth--; if (depth === 0) return src.slice(start, i + 1); }
+  }
+  return null;
+}
+
+function extractPromotion(html) {
+  let from = 0;
+  while (true) {
+    const at = html.indexOf('publicPromotion', from);
+    if (at < 0) return null;
+    from = at + 15;
+    const eq = html.indexOf('=', at);
+    if (eq < 0 || eq - at > 40) continue;
+    let i = eq + 1;
+    while (/\s/.test(html[i])) i++;
+    if (html.startsWith('JSON.parse(', i)) { i += 11; while (/\s/.test(html[i])) i++; }
+    try {
+      if (html[i] === '{') {
+        const text = readBalancedObject(html, i);
+        if (text) return JSON.parse(text);
+      } else if (html[i] === '"' || html[i] === "'" || html[i] === '`') {
+        const lit = readJsStringLiteral(html, i);
+        if (lit) return JSON.parse(decodeLiteral(lit.raw, html[i]));
+      }
+    } catch (e) { /* try the next mention */ }
+  }
+}
+
+function handleFromUrl(pageUrl) {
+  try {
+    const m = new URL(pageUrl).pathname.match(/\/products\/([^/?#]+)/);
+    return m ? decodeURIComponent(m[1]).toLowerCase() : null;
+  } catch (e) { return null; }
+}
+
+function activeNow(o, now) {
+  if (!o) return true;
+  if (o.status && String(o.status).toUpperCase() !== 'ACTIVE') return false;
+  const s = o.startsAt ? Date.parse(o.startsAt) : null;
+  const e = o.endsAt ? Date.parse(o.endsAt) : null;
+  if (s && now < s) return false;
+  if (e && now >= e) return false;
+  return true;
+}
+
+function listIncludes(list, handle) {
+  if (!Array.isArray(list)) return false;
+  return list.some(p => {
+    if (typeof p === 'string') return p.toLowerCase() === handle;
+    if (p && typeof p === 'object') return [p.handle, p.productHandle, p.slug].some(h => typeof h === 'string' && h.toLowerCase() === handle);
+    return false;
+  });
+}
+
+// Find a percentage or fixed amount anywhere in a discount entry.
+function readValue(entry) {
+  let found = null;
+  const visit = (o, depth) => {
+    if (!o || typeof o !== 'object' || depth > 4 || found) return;
+    if (Array.isArray(o)) { if (o.length <= 5) o.forEach(x => visit(x, depth + 1)); return; }
+    const type = String(o.type || o.valueType || o.kind || o.__typename || '').toUpperCase();
+    for (const k of Object.keys(o)) {
+      const v = o[k];
+      const num = typeof v === 'number' ? v : (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v) ? parseFloat(v) : null);
+      if (num === null) continue;
+      if (/percent/i.test(k)) { found = { percent: num <= 1 ? num * 100 : num }; return; }
+      if (/^(value|amount)$/i.test(k) && /PERCENT/.test(type)) { found = { percent: num <= 1 ? num * 100 : num }; return; }
+      if (/^(value|amount|amountOff|discountAmount)$/i.test(k) && /FIXED|AMOUNT|MONEY/.test(type)) { found = { amount: num }; return; }
+    }
+    for (const k of Object.keys(o)) if (!/^products?$|handles?$/i.test(k)) visit(o[k], depth + 1);
+  };
+  visit(entry, 0);
+  return found;
+}
+
+// Conditions we don't try to reason about (buy X, spend $Y): skip those entries.
+function hasRequirement(entry) {
+  const s = JSON.stringify(entry, (k, v) => (/^products?$/i.test(k) ? undefined : v));
+  return /minimum|minQuantity|minAmount|minSubtotal|threshold|buyQuantity|"quantity"\s*:\s*[2-9]/i.test(s);
+}
+
+function discountsOf(promo) {
+  const d = promo && promo.discounts;
+  if (!d) return [];
+  return Array.isArray(d) ? d : Object.values(d);
+}
+
+function abraSalePrice(html, pageUrl, regularPrice, now = Date.now()) {
+  if (typeof regularPrice !== 'number' || !(regularPrice > 0) || html.indexOf('publicPromotion') < 0) return null;
+  const promo = extractPromotion(html);
+  const handle = handleFromUrl(pageUrl);
+  if (!promo || !handle || !activeNow(promo, now)) return null;
+  let best = null;
+  for (const disc of discountsOf(promo)) {
+    if (!/automatic/i.test(String(disc.typeName || disc.type || ''))) continue; // codes need typing in at checkout
+    if (!activeNow(disc, now)) continue;
+    if (disc.appliesOnOneTimePurchase === false) continue;
+    const dv = disc.discountValue || disc.value || {};
+    const entries = Array.isArray(dv.productDiscounts) ? dv.productDiscounts : [dv];
+    for (const entry of entries) {
+      if (!activeNow({ startsAt: entry.startsAt, endsAt: entry.endsAt }, now)) continue;
+      const applies = String(entry.type || '').toUpperCase() === 'ALL' || listIncludes(entry.products, handle);
+      if (!applies || hasRequirement(entry)) continue;
+      const v = readValue(entry);
+      if (!v) continue;
+      let price = v.percent !== undefined ? regularPrice * (1 - v.percent / 100) : regularPrice - v.amount;
+      price = Math.round(price * 100) / 100;
+      if (!(price > 0) || price < regularPrice * 0.2 || price >= regularPrice) continue;
+      if (!best || price < best.price) best = { price, title: disc.title || promo.title || '', percent: v.percent, amount: v.amount };
+    }
+  }
+  return best;
+}
+
+function compact(o, handle, depth = 0) {
+  if (depth > 9) return '...';
+  if (Array.isArray(o)) {
+    if (o.length > 6) return { count: o.length, includesThisProduct: handle ? listIncludes(o, handle) : null, first: o.slice(0, 3).map(x => compact(x, handle, depth + 1)) };
+    return o.map(x => compact(x, handle, depth + 1));
+  }
+  if (o && typeof o === 'object') {
+    const out = {};
+    for (const k of Object.keys(o)) out[k] = compact(o[k], handle, depth + 1);
+    return out;
+  }
+  return typeof o === 'string' && o.length > 120 ? o.slice(0, 120) + '...' : o;
+}
+
+function abraSummary(html, pageUrl) {
+  if (html.indexOf('publicPromotion') < 0) return null;
+  const promo = extractPromotion(html);
+  if (!promo) return { found: true, parsed: false };
+  const handle = handleFromUrl(pageUrl);
+  return { found: true, parsed: true, handle, promotion: compact(promo, handle) };
+}
+
 function readProduct(html, pageUrl, debug) {
   debugInfo = debug ? { jsonLd: [], saleElements: [] } : null;
   const $ = cheerio.load(html);
@@ -298,7 +477,12 @@ function readProduct(html, pageUrl, debug) {
   }
   if (price === null) price = saleElement ?? visible.price;
 
+  // A sale a promotions add-on (Abra) applies with a script after the page loads.
+  const abra = price !== null ? abraSalePrice(html, pageUrl, price) : null;
+  if (abra && abra.price < price) price = abra.price;
+
   if (debugInfo) {
+    debugInfo.abra = abra;
     Object.assign(debugInfo, {
       ldPrice: ld.price, metaSale, metaPrice, microdata, saleElement,
       visible: { price: visible.price, saleHint: visible.saleHint, nearby: visible.nearby },
