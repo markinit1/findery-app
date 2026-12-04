@@ -2,7 +2,7 @@
 // GET /.netlify/functions/price-debug?url=https://store.com/product
 // Returns only the numbers it found and where they came from (no page content
 // beyond short snippets), so a misread price can be traced.
-const { readProduct } = require('./_lib/priceParser');
+const { readProduct, abraSummary } = require('./_lib/priceParser');
 
 const DESKTOP_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
@@ -65,6 +65,7 @@ exports.handler = async (event) => {
     const out = { status: res.status, finalUrl: res.url, bytes: html.length, price: r.price, name: r.name, blocked: r.blocked, debug: r.debug };
     const q = event.queryStringParameters || {};
     if (q.scan) out.scan = scanForDiscounts(html, r.price);
+    if (q.abra || q.scan) out.abra = abraSummary(html, res.url || url);
     // ?find=TEXT&len=N: longer extracts (up to 6000 chars) starting a little
     // before each of the first 3 places TEXT appears, to read a whole data block.
     if (q.find) {
