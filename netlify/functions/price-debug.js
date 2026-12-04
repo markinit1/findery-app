@@ -8,6 +8,49 @@ const DESKTOP_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
+// ?scan=1: look for a discount the page applies with a script after loading
+// (the price shows normally first, then a sale price appears). Returns short
+// snippets of the page's scripts and data around discount-looking words, and
+// which outside script services the page loads.
+function scanForDiscounts(html, price) {
+  const scripts = [];
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let m;
+  while ((m = re.exec(html))) scripts.push({ attrs: m[1], body: m[2] });
+  const hosts = new Set();
+  scripts.forEach(sc => {
+    const src = (sc.attrs.match(/src=["']([^"']+)/i) || [])[1];
+    if (src) { try { hosts.add(new URL(src, 'https://x.invalid').hostname); } catch (e) { /* skip */ } }
+  });
+  const words = /(discount|compare_at|compareAt|sale_price|salePrice|percent(age)?_?off|% off|promo|automatic|price_rule|priceRule|markdown|strike)/gi;
+  const snippets = [];
+  const cents = typeof price === 'number' ? String(Math.round(price * 100)) : null;
+  scripts.forEach((sc, i) => {
+    if (!sc.body || sc.body.length < 20) return;
+    let w; words.lastIndex = 0;
+    let count = 0;
+    while ((w = words.exec(sc.body)) && count < 3 && snippets.length < 30) {
+      const start = Math.max(0, w.index - 120);
+      snippets.push({ script: i, type: (sc.attrs.match(/type=["']([^"']+)/i) || [])[1] || 'js', id: (sc.attrs.match(/id=["']([^"']+)/i) || [])[1] || '', text: sc.body.slice(start, w.index + 180).replace(/\s+/g, ' ') });
+      count++;
+      words.lastIndex = w.index + 200;
+    }
+  });
+  // Elements in the page itself that look like discount placeholders.
+  const markup = [];
+  const tagRe = /<[^>]+(discount|sale|badge|strike|compare)[^>]*>/gi;
+  let t;
+  while ((t = tagRe.exec(html)) && markup.length < 15) markup.push(t[0].slice(0, 200));
+  return {
+    scriptCount: scripts.length,
+    outsideScriptHosts: Array.from(hosts).slice(0, 40),
+    snippets,
+    markup,
+    priceInCents: cents,
+    centsMentions: cents ? (html.match(new RegExp('\\b' + cents + '\\b', 'g')) || []).length : 0
+  };
+}
+
 exports.handler = async (event) => {
   const url = (event.queryStringParameters || {}).url || '';
   const json = (code, body) => ({ statusCode: code, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify(body, null, 2) });
@@ -19,7 +62,9 @@ exports.handler = async (event) => {
     const res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': DESKTOP_USER_AGENT, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' } });
     const html = await res.text();
     const r = readProduct(html, res.url || url, true);
-    return json(200, { status: res.status, finalUrl: res.url, bytes: html.length, price: r.price, name: r.name, blocked: r.blocked, debug: r.debug });
+    const out = { status: res.status, finalUrl: res.url, bytes: html.length, price: r.price, name: r.name, blocked: r.blocked, debug: r.debug };
+    if ((event.queryStringParameters || {}).scan) out.scan = scanForDiscounts(html, r.price);
+    return json(200, out);
   } catch (err) {
     return json(502, { error: 'fetch_failed', detail: String(err.message || err).slice(0, 200) });
   }
