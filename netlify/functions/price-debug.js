@@ -63,7 +63,22 @@ exports.handler = async (event) => {
     const html = await res.text();
     const r = readProduct(html, res.url || url, true);
     const out = { status: res.status, finalUrl: res.url, bytes: html.length, price: r.price, name: r.name, blocked: r.blocked, debug: r.debug };
-    if ((event.queryStringParameters || {}).scan) out.scan = scanForDiscounts(html, r.price);
+    const q = event.queryStringParameters || {};
+    if (q.scan) out.scan = scanForDiscounts(html, r.price);
+    // ?find=TEXT&len=N: longer extracts (up to 6000 chars) starting a little
+    // before each of the first 3 places TEXT appears, to read a whole data block.
+    if (q.find) {
+      const len = Math.min(6000, Math.max(200, parseInt(q.len, 10) || 2500));
+      const extracts = [];
+      let from = 0;
+      while (extracts.length < 3) {
+        const at = html.indexOf(q.find, from);
+        if (at < 0) break;
+        extracts.push(html.slice(Math.max(0, at - 100), at + len));
+        from = at + q.find.length;
+      }
+      out.find = { text: q.find, matches: extracts.length, extracts };
+    }
     return json(200, out);
   } catch (err) {
     return json(502, { error: 'fetch_failed', detail: String(err.message || err).slice(0, 200) });
