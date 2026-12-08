@@ -130,6 +130,15 @@ async function myLists(db, uid) {
   return Array.from(lists.values());
 }
 
+function occasionChatPath(list) {
+  const ref = (Array.isArray(list.occasionRefs) ? list.occasionRefs : []).find(r => typeof r === 'string' && /^[\w-]+\/[\w-]+$/.test(r));
+  if (ref) {
+    const [circle, occasion] = ref.split('/');
+    return `/?circle=${encodeURIComponent(circle)}&occasion=${encodeURIComponent(occasion)}&chat=${encodeURIComponent(list.id)}`;
+  }
+  return `/share.html?id=${encodeURIComponent(list.id)}&chat=1`;
+}
+
 exports.handler = async (event) => {
   const db = getDb();
   const viewerUid = await getViewerUid(event);
@@ -164,6 +173,7 @@ exports.handler = async (event) => {
       const lists = await myLists(db, viewerUid);
       const chats = [];
       const unreadByList = {};
+      const unreadByOccasion = {};   // "circleId/occasionId" -> unread
       let totalUnread = 0;
       await Promise.all(lists.map(async (list) => {
         const summary = await ensureMigrated(db, list);
@@ -177,13 +187,17 @@ exports.handler = async (event) => {
         const unread = msgs.docs.filter(d => { const m = d.data(); return m.sentAtMs > lastRead && m.senderUid !== viewerUid; }).length;
         unreadByList[list.id] = unread;
         totalUnread += unread;
+        (Array.isArray(list.occasionRefs) ? list.occasionRefs : []).forEach(ref => {
+          unreadByOccasion[ref] = (unreadByOccasion[ref] || 0) + unread;
+        });
         chats.push({
           listId: list.id, listName: list.name || 'Wishlist', ownerName: ownerName || 'Someone',
-          lastMs: summary.lastMs, lastText: summary.lastText || '', lastBy: summary.lastBy || '', unread
+          lastMs: summary.lastMs, lastText: summary.lastText || '', lastBy: summary.lastBy || '', unread,
+          occasionRefs: Array.isArray(list.occasionRefs) ? list.occasionRefs : []
         });
       }));
       chats.sort((a, b) => b.lastMs - a.lastMs);
-      return respond(200, { success: true, chats, unreadByList, totalUnread });
+      return respond(200, { success: true, chats, unreadByList, unreadByOccasion, totalUnread });
     }
 
     const list = await loadList(db, body.listId);
@@ -234,7 +248,8 @@ exports.handler = async (event) => {
     await sendToUsers(db, Array.from(givers), {
       title: `Givers' chat: ${ownerName}'s list`,
       body: `${name}${itemName ? ` (about ${itemName})` : ''}: ${text.slice(0, 120)}`,
-      path: `/share.html?id=${encodeURIComponent(list.id)}&chat=1`
+      // Lists in an occasion open the occasion with this chat showing; others open the list page.
+      path: occasionChatPath(list)
     });
     return respond(200, { success: true, id, sentAtMs: now });
   } catch (err) {

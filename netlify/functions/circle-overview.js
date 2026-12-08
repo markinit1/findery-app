@@ -7,7 +7,8 @@ const { assignmentId } = require('./_lib/santa');
 // Everything the circle screen needs in one call: members, occasions, and the
 // lists members have shared with this circle. Other people's lists can't be
 // read from the app directly (database rules), so they come through here.
-// No claim information is ever included.
+// Claim counts are included only for other people's lists (never your own),
+// and only as a number: no names.
 exports.handler = async (event) => {
   if (event.httpMethod !== 'GET') {
     return respond(405, { success: false, reason: 'method_not_allowed' });
@@ -57,9 +58,19 @@ exports.handler = async (event) => {
         isMine: d.ownerId === uid,
         eventDate: typeof d.eventDate === 'string' ? d.eventDate : null,
         itemCount: Array.isArray(d.itemIds) ? d.itemIds.length : 0,
+        itemIds: Array.isArray(d.itemIds) ? d.itemIds : [],
         occasionIds: refsHere
       });
     });
+
+    // How many items on each other person's list are already claimed.
+    await Promise.all(lists.map(async (l) => {
+      const ids = l.itemIds;
+      delete l.itemIds;
+      if (l.isMine) return;
+      const claims = await db.collection('sharedListClaims').doc(l.id).collection('claims').get();
+      l.claimedCount = claims.docs.filter(c => c.data().claimed && ids.includes(c.id)).length;
+    }));
 
     const occasions = [];
     for (const doc of occSnap.docs) {
