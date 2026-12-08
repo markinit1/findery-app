@@ -1766,3 +1766,88 @@ body.bp-open { overflow: hidden; }
 .chat-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .chat-row-new .circle-row-name { font-weight: 700; }
 #chat-text, #talk-ask-text, .talk-compose textarea { font-family: inherit; }
+
+/* ============ TAB BAR + OCCASIONS (Drop 15) ============ */
+:root { --tab-h: 62px; }
+.tab-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+  display: flex; justify-content: space-around;
+  height: calc(var(--tab-h) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: rgba(255, 253, 249, 0.97);
+  border-top: 1px solid rgba(107, 68, 41, 0.14);
+  box-shadow: 0 -4px 16px rgba(74, 46, 28, 0.06);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.tab-btn {
+  position: relative; flex: 1; max-width: 160px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  background: none; border: none; cursor: pointer;
+  color: #9A8573; font: inherit; font-size: 0.72rem; font-weight: 600;
+}
+.tab-btn.active { color: var(--walnut); }
+.season-christmas .tab-btn.active { color: #8A2A22; }
+.tab-btn.active svg { stroke-width: 2.4; }
+.tab-badge {
+  position: absolute; top: 6px; left: calc(50% + 6px);
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+  background: #B23A2E; color: #fff; font-size: 0.66rem; font-weight: 700; line-height: 18px; text-align: center;
+  box-shadow: 0 0 0 2px #FFFDF9;
+}
+.tab-badge.hidden { display: none; }
+.tab-badge-dot { min-width: 10px; width: 10px; height: 10px; padding: 0; top: 9px; left: calc(50% + 8px); }
+/* The People icon moved into the tab bar */
+#circles-btn { display: none; }
+/* Room for the tab bar */
+.app-main { padding-bottom: calc(110px + var(--tab-h)); }
+.fab { bottom: calc(var(--tab-h) + 14px + env(safe-area-inset-bottom)); }
+/* People / Occasions screens open above the tab bar so tabs stay usable */
+.app-shell:not(.hidden) ~ #circles-modal { bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); }
+.app-shell:not(.hidden) ~ #circles-modal .circles-modal-card { max-height: 100%; }
+
+.occ-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 12px; }
+.occ-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 12px 14px; text-align: left; font: inherit; cursor: pointer;
+  background: #FBF5EC; border: 1px solid rgba(184, 134, 11, 0.28); border-radius: var(--radius-sm);
+}
+.occ-emoji { font-size: 1.5rem; line-height: 1; }
+.occ-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.occ-name { font-weight: 700; color: var(--ink); font-size: 0.98rem; }
+.occ-sub { font-size: 0.8rem; color: #7A6553; }
+.occ-chev { color: #B8860B; font-size: 1.3rem; line-height: 1; }
+.occ-past { margin-top: 10px; }
+.occ-past summary { cursor: pointer; color: #7A6553; font-size: 0.85rem; font-weight: 600; padding: 6px 0; }
+
+/* Reminder card on My Finds */
+.occasion-card {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 14px;
+  padding: 12px 14px; text-align: left; font: inherit; cursor: pointer;
+  background: #fff; border: 1.5px solid rgba(184, 134, 11, 0.35); border-radius: var(--radius-sm);
+  box-shadow: 0 4px 14px rgba(74, 46, 28, 0.06);
+}
+.occasion-card.hidden { display: none; }
+.occasion-card-christmas { background: linear-gradient(135deg, #7A2820, #5B1D17); border-color: #5B1D17; }
+.occasion-card-christmas .occasion-card-title { color: #F4E2B8; }
+.occasion-card-christmas .occasion-card-sub { color: #EAD3C4; }
+.occasion-card-christmas .occasion-card-sub-strong { color: #FFE9A8; }
+.occasion-card-christmas .occ-chev { color: #F4E2B8; }
+.occasion-card-emoji { font-size: 1.7rem; line-height: 1; }
+.occasion-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.occasion-card-title { font-weight: 700; color: var(--ink); font-size: 0.98rem; }
+.occasion-card-sub { font-size: 0.8rem; color: #7A6553; }
+.occasion-card-sub-strong { font-weight: 700; color: #8A2A22; }
+
+/* Occasion hub rows: list + chat button */
+.occasion-person { display: flex; align-items: stretch; gap: 8px; }
+.occasion-person .occasion-list-row { flex: 1; min-width: 0; }
+.occasion-chat-btn {
+  flex: none; padding: 0 12px; border-radius: var(--radius-sm); cursor: pointer; font: inherit;
+  font-size: 0.8rem; font-weight: 700; white-space: nowrap;
+  background: #fff; color: var(--walnut); border: 1.5px solid rgba(139, 90, 52, 0.25);
+}
+.occasion-chat-btn.has-new { background: #8A2A22; border-color: #8A2A22; color: #fff; }
+.app-chat-overlay { z-index: 60; }
+.app-chat-row { justify-content: space-between; align-items: center; }
+.app-chat-open-list { font-size: 0.82rem; text-decoration: none; }
+.app-chat-text { font-family: inherit; }

@@ -35,6 +35,9 @@ window.FinderyCircles = (function () {
     chats: [],            // givers' chats I'm in: [{ listId, listName, ownerName, lastMs, lastText, lastBy, unread }]
     chatUnread: {},       // listId -> unread count
     chatUnreadTotal: 0,
+    occasionUnread: {},   // "circleId/occasionId" -> unread givers' chat messages
+    occasions: [],        // every occasion in my circles: [{ circleId, circleName, id, name, date, theme }]
+    myOccasionRefs: new Set(),
     overview: null,       // last circle-overview response
     nameResolve: null     // resolves when the name prompt is saved
   };
@@ -97,7 +100,33 @@ window.FinderyCircles = (function () {
   function closeModal() {
     circlesModal.classList.add('hidden');
     clearDecor();
+    setActiveTab('finds');
   }
+
+  // ---------- Bottom tabs (Drop 15) ----------
+  const tabBar = document.getElementById('tab-bar');
+  function setActiveTab(tab) {
+    if (!tabBar) return;
+    tabBar.querySelectorAll('.tab-btn').forEach(b => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+  }
+  if (tabBar) tabBar.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.tab-btn');
+    if (!btn || !currentUser) return;
+    if (btn.dataset.tab === 'finds') { closeModal(); return; }
+    openModal();
+    if (btn.dataset.tab === 'occasions') {
+      await renderOccasionsTab();
+    } else {
+      setActiveTab('people');
+      showLoading();
+      await Promise.all([loadMyCircles(), loadFriends()]);
+      renderList();
+    }
+  });
 
   function clearDecor() {
     if (window.FinderyDecor) {
@@ -239,6 +268,7 @@ window.FinderyCircles = (function () {
 
   // ---------- screens ----------
   function renderList() {
+    setActiveTab('people');
     const rows = state.circles.map(c => `
       <li><button type="button" class="circle-row" data-circle="${esc(c.id)}">
         <span class="circle-row-name">${esc(c.name)}</span>
@@ -248,7 +278,6 @@ window.FinderyCircles = (function () {
     setBody(`
       <h3>People</h3>
       ${inboxHtml()}
-      ${chatsHtml()}
       <p class="field-label circles-section-label" style="margin-top:6px !important">Circles</p>
       <p class="share-date-hint" style="margin-top:0">Share lists and plan occasions like Christmas together.</p>
       ${state.circles.length
@@ -522,6 +551,7 @@ window.FinderyCircles = (function () {
   }
 
   async function renderOccasion(circleId, occasionId, fresh) {
+    setActiveTab('occasions');
     let ov = state.overview;
     if (!fresh || !ov || ov.circle.id !== circleId) {
       showLoading();
@@ -548,18 +578,26 @@ window.FinderyCircles = (function () {
           : `<div class="occasion-missing">${esc(m.name)} hasn't added a list yet</div>`;
       }
       const highlight = giftee && m.uid === giftee.uid ? ' occasion-list-row-santa' : '';
-      return theirs.map(l => `
-        <a class="occasion-list-row${highlight}" href="${listHref(l.id, circleId, occasionId)}">
-          <span class="circle-row-name">${m.isMe ? 'Your list' : `${esc(m.name)}'s list`}${theirs.length > 1 ? ` · ${esc(l.name)}` : ''}</span>
-          <span class="circle-row-meta">${!m.isMe && state.chatUnread[l.id] ? `<span class="chat-count">\u{1F4AC} ${state.chatUnread[l.id]} new</span> \u00b7 ` : ''}${l.itemCount} item${l.itemCount === 1 ? '' : 's'} ›</span>
-        </a>`).join('');
+      return theirs.map(l => {
+        const unread = state.chatUnread[l.id] || 0;
+        const meta = !m.isMe && typeof l.claimedCount === 'number'
+          ? `${l.claimedCount} of ${l.itemCount} claimed`
+          : `${l.itemCount} item${l.itemCount === 1 ? '' : 's'}`;
+        return `<div class="occasion-person">
+          <a class="occasion-list-row${highlight}" href="${listHref(l.id, circleId, occasionId)}">
+            <span class="circle-row-name">${m.isMe ? 'Your list' : `${esc(m.name)}'s list`}${theirs.length > 1 ? ` · ${esc(l.name)}` : ''}</span>
+            <span class="circle-row-meta">${meta} ›</span>
+          </a>
+          ${m.isMe ? '' : `<button type="button" class="occasion-chat-btn${unread ? ' has-new' : ''}" data-chat="${esc(l.id)}" data-name="${esc(m.name)}" aria-label="Givers' chat about ${esc(m.name)}'s gifts">\u{1F4AC} ${unread ? `${unread} new` : 'Chat'}</button>`}
+        </div>`;
+      }).join('');
     }).join('');
 
     const subtitle = [occ.date ? fmtDate(occ.date, true) : null, `${withList.size} of ${ov.members.length} lists added`]
       .filter(Boolean).join(' · ');
 
     setBody(`
-      <button type="button" class="back-link" data-act="back">‹ ${esc(ov.circle.name)}</button>
+      <button type="button" class="back-link" data-act="back">‹ Occasions</button>
       <div class="occasion-hero">
         <p class="occasion-hero-circle">${esc(ov.circle.name)} circle</p>
         <p class="occasion-hero-name">${esc(occ.name)}</p>
@@ -567,7 +605,7 @@ window.FinderyCircles = (function () {
       </div>
       ${santaCardHtml(occ, ov, listsIn, circleId, occasionId)}
       <div class="occasion-lists">${rows}</div>
-      <p class="share-date-hint occasion-hint">Tap someone's list to see it and claim gifts. Claims stay hidden from the person whose list it is.</p>
+      <p class="share-date-hint occasion-hint">Tap someone's list to claim gifts, or \u{1F4AC} to plan with the other givers. They never see their own claims or chat.</p>
       <div class="modal-actions modal-actions-split">
         <button type="button" class="btn-ghost" data-act="close">Close</button>
         <button type="button" class="btn-primary btn-small" data-act="add">${withList.has(me && me.uid) ? 'Add another list' : 'Add my list'}</button>
@@ -579,11 +617,253 @@ window.FinderyCircles = (function () {
       window.FinderyDecor.decorate(hero, occ.theme, { snowHost: hero });
     }
 
-    circlesBody.querySelector('[data-act="back"]').addEventListener('click', () => renderCircle(circleId));
+    circlesBody.querySelector('[data-act="back"]').addEventListener('click', renderOccasionsTab);
     circlesBody.querySelector('[data-act="close"]').addEventListener('click', closeModal);
     circlesBody.querySelector('[data-act="add"]').addEventListener('click', () => renderAddList(circleId, occ));
+    circlesBody.querySelectorAll('[data-chat]').forEach(b => b.addEventListener('click', () =>
+      openAppChat(b.dataset.chat, b.dataset.name, { circleId, occasionId })));
     wireSantaCard(circleId, occ);
   }
+
+  // ---------- Occasions tab (Drop 15) ----------
+  function daysUntil(ymd) {
+    const [y, m, d] = String(ymd || '').split('-').map(Number);
+    if (!y || !m || !d) return null;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((new Date(y, m - 1, d) - today) / 86400000);
+  }
+  function whenText(o) {
+    const days = daysUntil(o.date);
+    if (days === null) return 'No date set';
+    if (days === 0) return 'Today!';
+    if (days === 1) return 'Tomorrow';
+    if (days > 1) return `in ${days} days`;
+    if (days === -1) return 'Yesterday';
+    return fmtDate(o.date, true);
+  }
+  function occEmoji(o) {
+    return o.theme === 'christmas' ? '\u{1F384}' : o.theme === 'birthday' ? '\u{1F382}' : '\u{1F381}';
+  }
+  function isUpcoming(o) {
+    const days = daysUntil(o.date);
+    return days === null || days >= -1;
+  }
+
+  async function loadOccasions() {
+    if (!currentUser) return [];
+    const out = [];
+    await Promise.all(state.circles.map(async (c) => {
+      try {
+        const snap = await db.collection('circles').doc(c.id).collection('occasions').get();
+        snap.docs.forEach(d => out.push({ circleId: c.id, circleName: c.name, id: d.id, ...d.data() }));
+      } catch (err) { /* skip this circle */ }
+    }));
+    state.occasions = out;
+    try {
+      const mine = await db.collection('sharedLists').where('ownerId', '==', currentUser.uid).get();
+      state.myOccasionRefs = new Set();
+      mine.docs.forEach(d => (d.data().occasionRefs || []).forEach(r => state.myOccasionRefs.add(r)));
+    } catch (err) { /* keep the old set */ }
+    refreshHomeCard();
+    return out;
+  }
+
+  function occasionRowHtml(o) {
+    const unread = state.occasionUnread[`${o.circleId}/${o.id}`] || 0;
+    return `<button type="button" class="occ-row" data-occ="${esc(o.id)}" data-circle="${esc(o.circleId)}">
+      <span class="occ-emoji" aria-hidden="true">${occEmoji(o)}</span>
+      <span class="occ-main">
+        <span class="occ-name">${esc(o.name || 'Occasion')}</span>
+        <span class="occ-sub">${esc(o.circleName)} · ${esc(whenText(o))}</span>
+      </span>
+      ${unread ? `<span class="chat-count">\u{1F4AC} ${unread}</span>` : ''}
+      <span class="occ-chev" aria-hidden="true">›</span>
+    </button>`;
+  }
+
+  async function renderOccasionsTab() {
+    setActiveTab('occasions');
+    showLoading();
+    await loadMyCircles();
+    await Promise.all([loadOccasions(), loadChats()]);
+    const sortKey = (o) => { const d = daysUntil(o.date); return d === null ? 99999 : d; };
+    const upcoming = state.occasions.filter(isUpcoming).sort((a, b) => sortKey(a) - sortKey(b));
+    const past = state.occasions.filter(o => !isUpcoming(o)).sort((a, b) => sortKey(b) - sortKey(a));
+
+    let body;
+    if (!state.circles.length) {
+      body = `<p class="circles-empty">Occasions like Christmas happen inside a circle, the group you share lists with. Start a circle for your family first, then start an occasion in it.</p>
+        <button type="button" class="btn-primary btn-small" data-act="to-people">Start a circle</button>`;
+    } else {
+      body = (upcoming.length ? `<div class="occ-list">${upcoming.map(occasionRowHtml).join('')}</div>`
+        : '<p class="circles-empty">No upcoming occasions. Start one, like Christmas or a birthday, and everyone in the circle can add their list.</p>') +
+        `<button type="button" class="btn-ghost btn-start-occasion" data-act="start">+ Start an occasion</button>` +
+        (past.length ? `<details class="occ-past"><summary>Past occasions (${past.length})</summary><div class="occ-list">${past.map(occasionRowHtml).join('')}</div></details>` : '');
+    }
+    setBody(`<h3>Occasions</h3>
+      <p class="share-result-sub">Christmas, birthdays and more, from all your circles.</p>
+      ${body}
+      <div class="modal-actions"><button type="button" class="btn-ghost" data-act="close">Close</button></div>`);
+    const q = (sel) => circlesBody.querySelector(sel);
+    q('[data-act="close"]').addEventListener('click', closeModal);
+    const toPeople = q('[data-act="to-people"]');
+    if (toPeople) toPeople.addEventListener('click', () => renderList());
+    const start = q('[data-act="start"]');
+    if (start) start.addEventListener('click', () => {
+      if (state.circles.length === 1) { renderStartOccasion(state.circles[0].id); return; }
+      setBody(`<button type="button" class="back-link" data-act="back">‹ Occasions</button>
+        <h3>Which circle is it for?</h3>
+        <div class="occ-list">${state.circles.map(c => `<button type="button" class="occ-row" data-pick="${esc(c.id)}"><span class="occ-main"><span class="occ-name">${esc(c.name)}</span><span class="occ-sub">${c.memberCount} people</span></span><span class="occ-chev">›</span></button>`).join('')}</div>`);
+      circlesBody.querySelector('[data-act="back"]').addEventListener('click', renderOccasionsTab);
+      circlesBody.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => renderStartOccasion(b.dataset.pick)));
+    });
+    circlesBody.querySelectorAll('[data-occ]').forEach(b => b.addEventListener('click', () => renderOccasion(b.dataset.circle, b.dataset.occ)));
+  }
+
+  // ---------- Reminder card on My Finds ----------
+  const homeCard = document.getElementById('occasion-card');
+  function refreshHomeCard() {
+    if (!homeCard) return;
+    if (!currentUser) { homeCard.classList.add('hidden'); return; }
+    const soon = state.occasions
+      .map(o => ({ o, days: daysUntil(o.date) }))
+      .filter(x => x.days !== null && x.days >= -1 && x.days <= 60)
+      .sort((a, b) => a.days - b.days)[0];
+    if (!soon) { homeCard.classList.add('hidden'); return; }
+    const o = soon.o;
+    const ref = `${o.circleId}/${o.id}`;
+    const unread = state.occasionUnread[ref] || 0;
+    const hasMyList = state.myOccasionRefs.has(ref);
+    const sub = unread
+      ? `\u{1F4AC} ${unread} new in the givers’ chats`
+      : !hasMyList
+        ? 'Add your list so everyone knows what to get you'
+        : `${o.circleName} · see everyone’s lists`;
+    homeCard.innerHTML = `<span class="occasion-card-emoji" aria-hidden="true">${occEmoji(o)}</span>
+      <span class="occasion-card-main">
+        <span class="occasion-card-title">${esc(o.name || 'Occasion')} · ${esc(whenText(o))}</span>
+        <span class="occasion-card-sub${unread || !hasMyList ? ' occasion-card-sub-strong' : ''}">${esc(sub)}</span>
+      </span>
+      <span class="occ-chev" aria-hidden="true">›</span>`;
+    homeCard.dataset.circle = o.circleId;
+    homeCard.dataset.occ = o.id;
+    homeCard.classList.toggle('occasion-card-christmas', o.theme === 'christmas');
+    homeCard.classList.remove('hidden');
+  }
+  if (homeCard) homeCard.addEventListener('click', () => {
+    if (!homeCard.dataset.occ) return;
+    openModal();
+    renderOccasion(homeCard.dataset.circle, homeCard.dataset.occ);
+  });
+
+  // ---------- Givers' chat inside the occasion (Drop 15) ----------
+  const chatOverlay = document.createElement('div');
+  chatOverlay.className = 'modal-overlay hidden app-chat-overlay';
+  chatOverlay.innerHTML = `<div class="modal-card chat-card" role="dialog" aria-modal="true">
+      <div class="talk-head">
+        <h3 class="app-chat-title">Givers’ chat</h3>
+        <button type="button" class="talk-close" data-act="chat-close" aria-label="Close">&times;</button>
+      </div>
+      <p class="talk-private app-chat-private"></p>
+      <div class="talk-list chat-list app-chat-list"></div>
+      <div class="talk-compose">
+        <select class="field-input chat-item-select app-chat-item" aria-label="About an item (optional)"><option value="">About the whole list</option></select>
+        <textarea class="field-input app-chat-text" rows="2" maxlength="500" placeholder="Who’s getting what? Want to split something?"></textarea>
+        <div class="talk-compose-row app-chat-row">
+          <a class="link-btn app-chat-open-list" href="#">See the list ›</a>
+          <button type="button" class="btn-primary btn-small app-chat-send">Send</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(chatOverlay);
+  const chatQ = (sel) => chatOverlay.querySelector(sel);
+  let appChat = null;   // { listId, name, circleId, occasionId, timer }
+
+  function renderAppChatMessages(messages) {
+    const box = chatQ('.app-chat-list');
+    if (!messages.length) {
+      box.innerHTML = `<p class="talk-empty">No messages yet. Say who’s getting what, or plan to split a bigger gift.</p>`;
+      return;
+    }
+    box.innerHTML = messages.map(m => `<div class="talk-msg${m.mine ? ' talk-msg-mine' : ''}">
+        <p class="talk-meta">${esc(m.mine ? 'You' : m.by)} · ${esc(timeAgoShort(m.sentAtMs))}</p>
+        ${m.itemId ? `<span class="chat-item-tag">\u{1F381} ${esc(m.itemName || 'Item')}</span>` : ''}
+        <p class="talk-text">${esc(m.text)}</p>
+      </div>`).join('');
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function timeAgoShort(ms) {
+    if (!ms) return '';
+    const mins = Math.round((Date.now() - ms) / 60000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
+
+  async function loadAppChat(first) {
+    if (!appChat) return;
+    try {
+      const data = await api(`list-chat?listId=${encodeURIComponent(appChat.listId)}`);
+      if (first) {
+        appChat.name = appChat.name || (data.ownerName || 'them').split(' ')[0];
+        chatQ('.app-chat-title').textContent = `Gifts for ${appChat.name}`;
+        chatQ('.app-chat-private').textContent = `\u{1F512} Private: ${appChat.name} can’t see this chat.`;
+        chatQ('.app-chat-item').innerHTML = '<option value="">About the whole list</option>' +
+          (data.items || []).map(i => `<option value="${esc(i.id)}">About: ${esc(String(i.name).slice(0, 60))}</option>`).join('');
+      }
+      renderAppChatMessages(data.messages || []);
+    } catch (err) {
+      if (first) chatQ('.app-chat-list').innerHTML = `<p class="talk-empty">${esc(err.reason === 'owner_hidden' ? 'This is your own list, so its givers’ chat is hidden from you.' : 'Couldn’t load the chat. Check your connection and try again.')}</p>`;
+    }
+  }
+
+  function openAppChat(listId, name, ctx) {
+    appChat = { listId, name: name || null, circleId: ctx && ctx.circleId, occasionId: ctx && ctx.occasionId, timer: null };
+    chatQ('.app-chat-title').textContent = name ? `Gifts for ${name}` : 'Givers’ chat';
+    chatQ('.app-chat-private').textContent = name ? `\u{1F512} Private: ${name} can’t see this chat.` : '';
+    chatQ('.app-chat-list').innerHTML = '<p class="talk-empty">Loading…</p>';
+    chatQ('.app-chat-text').value = '';
+    chatQ('.app-chat-open-list').href = appChat.circleId ? listHref(listId, appChat.circleId, appChat.occasionId) : `share.html?id=${encodeURIComponent(listId)}`;
+    chatOverlay.classList.remove('hidden');
+    loadAppChat(true);
+    appChat.timer = setInterval(() => loadAppChat(false), 15000);
+  }
+
+  async function closeAppChat() {
+    if (!appChat) return;
+    clearInterval(appChat.timer);
+    const ctx = appChat;
+    appChat = null;
+    chatOverlay.classList.add('hidden');
+    await loadChats();
+    // Refresh the occasion's unread counts if it's still showing.
+    if (ctx.occasionId && !circlesModal.classList.contains('hidden') && circlesBody.querySelector('.occasion-hero')) {
+      renderOccasion(ctx.circleId, ctx.occasionId, true);
+    }
+  }
+
+  chatQ('[data-act="chat-close"]').addEventListener('click', closeAppChat);
+  chatOverlay.addEventListener('click', (e) => { if (e.target === chatOverlay) closeAppChat(); });
+  chatQ('.app-chat-send').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const text = chatQ('.app-chat-text').value.trim();
+    if (!text || !appChat) return;
+    btn.disabled = true;
+    try {
+      await api('list-chat', { body: { action: 'send', listId: appChat.listId, text, itemId: chatQ('.app-chat-item').value || undefined } });
+      chatQ('.app-chat-text').value = '';
+      chatQ('.app-chat-item').value = '';
+      await loadAppChat(false);
+    } catch (err) {
+      showToast("Couldn't send that", 'Check your connection and try again.');
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   // ---------- Secret Santa ----------
   function santaCardHtml(occ, ov, listsIn, circleId, occasionId) {
@@ -754,7 +1034,18 @@ window.FinderyCircles = (function () {
 
   // ---------- Inbox (finds sent to you, list requests, shared lists) ----------
   function updateBadge() {
-    circlesBtn.classList.toggle('has-dot', state.inbox.length > 0 || state.chatUnreadTotal > 0);
+    const peopleDot = state.inbox.length > 0;
+    circlesBtn.classList.toggle('has-dot', peopleDot);
+    const pBadge = document.getElementById('tab-badge-people');
+    if (pBadge) pBadge.classList.toggle('hidden', !peopleDot);
+    // Unread givers' chat messages on lists that belong to an occasion.
+    const occUnread = state.chats.filter(c => (c.occasionRefs || []).length).reduce((n, c) => n + (c.unread || 0), 0);
+    const oBadge = document.getElementById('tab-badge-occasions');
+    if (oBadge) {
+      oBadge.textContent = occUnread > 9 ? '9+' : String(occUnread);
+      oBadge.classList.toggle('hidden', !occUnread);
+    }
+    refreshHomeCard();
   }
 
   // ---------- Givers' chats (Drop 14) ----------
@@ -765,6 +1056,7 @@ window.FinderyCircles = (function () {
       state.chats = data.chats || [];
       state.chatUnread = data.unreadByList || {};
       state.chatUnreadTotal = data.totalUnread || 0;
+      state.occasionUnread = data.unreadByOccasion || {};
     } catch (err) { /* keep what we have */ }
     updateBadge();
   }
@@ -1175,9 +1467,10 @@ window.FinderyCircles = (function () {
     const circle = params.get('circle');
     const occasion = params.get('occasion');
     if (circle) {
-      try { sessionStorage.setItem(OPEN_KEY, JSON.stringify({ circle, occasion: occasion || null })); } catch (e) { /* ignore */ }
+      try { sessionStorage.setItem(OPEN_KEY, JSON.stringify({ circle, occasion: occasion || null, chat: params.get('chat') || null })); } catch (e) { /* ignore */ }
       params.delete('circle');
       params.delete('occasion');
+      params.delete('chat');
       const rest = params.toString();
       window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
     }
@@ -1189,8 +1482,12 @@ window.FinderyCircles = (function () {
     if (!target) return;
     try { sessionStorage.removeItem(OPEN_KEY); } catch (e) { /* ignore */ }
     openModal();
-    if (target.occasion) await renderOccasion(target.circle, target.occasion);
-    else await renderCircle(target.circle);
+    if (target.occasion) {
+      await renderOccasion(target.circle, target.occasion);
+      if (target.chat) openAppChat(target.chat, null, { circleId: target.circle, occasionId: target.occasion });
+    } else {
+      await renderCircle(target.circle);
+    }
   }
 
   // ---------- hooks used by app.js ----------
@@ -1206,6 +1503,7 @@ window.FinderyCircles = (function () {
     }
     if (!state.myName) await askForName(true);
     await Promise.all([loadMyCircles(), loadFriends(), loadInboxOnce(), loadChats()]);
+    await loadOccasions();
     watchInbox();
     await handlePendingJoin();
     await handlePendingFriend();
@@ -1219,6 +1517,11 @@ window.FinderyCircles = (function () {
     state.chats = [];
     state.chatUnread = {};
     state.chatUnreadTotal = 0;
+    state.occasionUnread = {};
+    state.occasions = [];
+    state.myOccasionRefs = new Set();
+    if (homeCard) homeCard.classList.add('hidden');
+    setActiveTab('finds');
     state.friendCode = null;
     updateBadge();
     state.circles = [];
@@ -1255,6 +1558,7 @@ window.FinderyCircles = (function () {
   return {
     announceLists,
     openSendItem,
+    showOccasions: () => { openModal(); renderOccasionsTab(); },
     onSignedIn,
     onSignedOut,
     getCircles: () => state.circles.slice(),
