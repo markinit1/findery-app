@@ -276,8 +276,8 @@ async function refreshChatBar() {
 
 function setupListChat(items) {
   if (isOwner) return; // the owner never sees the givers' chat
-  chatItemSelect.innerHTML = '<option value="">About the whole list</option>' +
-    items.map(i => `<option value="${String(i.id).replace(/"/g, '&quot;')}">About: ${String(i.name || 'Item').replace(/[<&]/g, c => c === '<' ? '&lt;' : '&amp;').slice(0, 60)}</option>`).join('');
+  chatItemSelect.innerHTML = '<option value="">🎁 Tag an item (optional)</option>' +
+    items.map(i => `<option value="${String(i.id).replace(/"/g, '&quot;')}">${String(i.name || 'Item').replace(/[<&]/g, c => c === '<' ? '&lt;' : '&amp;').slice(0, 40)}</option>`).join('');
   document.getElementById('chat-private-note').textContent = `\u{1F512} Private: ${ownerFirstName || 'they'} can\u2019t see this chat.`;
   chatBar.classList.remove('hidden');
   refreshChatBar();

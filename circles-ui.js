@@ -768,7 +768,7 @@ window.FinderyCircles = (function () {
       <p class="talk-private app-chat-private"></p>
       <div class="talk-list chat-list app-chat-list"></div>
       <div class="talk-compose">
-        <select class="field-input chat-item-select app-chat-item" aria-label="About an item (optional)"><option value="">About the whole list</option></select>
+        <select class="field-input chat-item-select app-chat-item" aria-label="About an item (optional)"><option value="">🎁 Tag an item (optional)</option></select>
         <textarea class="field-input app-chat-text" rows="2" maxlength="500" placeholder="Who’s getting what? Want to split something?"></textarea>
         <div class="talk-compose-row app-chat-row">
           <a class="link-btn app-chat-open-list" href="#">See the list ›</a>
@@ -812,8 +812,8 @@ window.FinderyCircles = (function () {
         appChat.name = appChat.name || (data.ownerName || 'them').split(' ')[0];
         chatQ('.app-chat-title').textContent = `Gifts for ${appChat.name}`;
         chatQ('.app-chat-private').textContent = `\u{1F512} Private: ${appChat.name} can’t see this chat.`;
-        chatQ('.app-chat-item').innerHTML = '<option value="">About the whole list</option>' +
-          (data.items || []).map(i => `<option value="${esc(i.id)}">About: ${esc(String(i.name).slice(0, 60))}</option>`).join('');
+        chatQ('.app-chat-item').innerHTML = '<option value="">🎁 Tag an item (optional)</option>' +
+          (data.items || []).map(i => `<option value="${esc(i.id)}">${esc(String(i.name).slice(0, 40))}</option>`).join('');
       }
       renderAppChatMessages(data.messages || []);
     } catch (err) {

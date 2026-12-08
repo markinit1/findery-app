@@ -1851,3 +1851,22 @@ body.bp-open { overflow: hidden; }
 .app-chat-row { justify-content: space-between; align-items: center; }
 .app-chat-open-list { font-size: 0.82rem; text-decoration: none; }
 .app-chat-text { font-family: inherit; }
+
+/* Chat sheet fit (Drop 15b): nothing wider than the card; no empty gap */
+.chat-card { width: 100%; max-width: 440px; box-sizing: border-box; }
+.chat-card .talk-compose { display: flex; flex-direction: column; gap: 8px; }
+.chat-card .field-input,
+.chat-card select,
+.chat-card textarea {
+  display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box;
+  font-size: 16px; /* 16px stops iPhone from zooming in on focus */
+}
+.chat-card .chat-item-select {
+  margin: 0; padding: 8px 12px; font-size: 15px; color: var(--walnut);
+  text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+  background-color: #FBF3E6;
+}
+.chat-card textarea { resize: none; min-height: 64px; }
+.chat-list { flex: 0 1 auto; min-height: 0; max-height: 46vh; }
+.chat-card .talk-compose-row { margin-top: 0; }
+.chat-item-tag { max-width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
