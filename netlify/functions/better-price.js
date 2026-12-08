@@ -103,6 +103,8 @@ function buildPrompt(item) {
     '- Only use product page URLs that appeared in your search results. Never guess or build a URL.',
     '- "match" is "same" only when it is clearly the identical product (same brand, model, size or variant). Otherwise "similar".',
     '- Skip marketplace listings from unknown sellers, used items, and price comparison sites.',
+    '- If you cannot find the exact product elsewhere, list the closest matches as "similar" rather than returning nothing.',
+    '- Keep any notes before the JSON to one short sentence.',
     '- price is the current price in US dollars as a number; onSale is true when the page shows a reduced price.',
     `- At most ${MAX_RESULTS} results, cheapest first.`,
     '',
@@ -128,84 +130,126 @@ function parseClaudeJson(text) {
   return null;
 }
 
-async function callClaude(apiKey, item) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CLAUDE_TIMEOUT_MS);
-  let res;
+// Comparable form of a link: no www., lower-case host, no query/hash, no trailing slash.
+function normLink(u) {
   try {
-    res = await fetchImpl('https://api.anthropic.com/v1/messages', {
+    const x = new URL(String(u).trim());
+    const host = x.hostname.toLowerCase().replace(/^www\./, '');
+    const path = decodeURIComponent(x.pathname).replace(/\/+$/, '').toLowerCase();
+    return host + path;
+  } catch (e) { return ''; }
+}
+function hostOf(u) {
+  try { return new URL(String(u).trim()).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; }
+}
+
+async function postClaude(apiKey, body, msLeft) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), msLeft);
+  try {
+    const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       signal: controller.signal,
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01'
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: 1500,
-        tools: [{
-          type: 'web_search_20250305',
-          name: 'web_search',
-          max_uses: 3,
-          user_location: { type: 'approximate', country: 'US', timezone: 'America/Los_Angeles' }
-        }],
-        messages: [{ role: 'user', content: buildPrompt(item) }]
-      })
+      headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify(body)
     });
+    if (res.status === 401 || res.status === 403) return { error: 'bad_key' };
+    if (res.status === 429 || res.status === 529) return { error: 'claude_busy' };
+    if (res.status === 400) {
+      const b = await res.json().catch(() => ({}));
+      const msg = (b.error && b.error.message) || '';
+      return { error: /credit|billing|balance/i.test(msg) ? 'no_credit' : 'claude_error', detail: msg.slice(0, 200) };
+    }
+    if (!res.ok) return { error: 'claude_error' };
+    return { data: await res.json() };
   } catch (err) {
-    clearTimeout(timer);
     return { error: err.name === 'AbortError' ? 'timeout' : 'claude_unreachable' };
+  } finally {
+    clearTimeout(timer);
   }
-  clearTimeout(timer);
-  if (res.status === 401 || res.status === 403) return { error: 'bad_key' };
-  if (res.status === 429) return { error: 'claude_busy' };
-  if (res.status === 400) {
-    const body = await res.json().catch(() => ({}));
-    const msg = (body.error && body.error.message) || '';
-    return { error: /credit|billing|balance/i.test(msg) ? 'no_credit' : 'claude_error', detail: msg.slice(0, 200) };
-  }
-  if (!res.ok) return { error: 'claude_error' };
-  const data = await res.json();
+}
 
-  // Every URL the search actually returned or cited. Results must come from here.
+async function callClaude(apiKey, item) {
+  const started = Date.now();
+  const tools = [{
+    type: 'web_search_20250305',
+    name: 'web_search',
+    max_uses: 3,
+    user_location: { type: 'approximate', country: 'US', timezone: 'America/Los_Angeles' }
+  }];
+  const messages = [{ role: 'user', content: buildPrompt(item) }];
+  const content = [];
+  let stopReason = '';
+  // A long search can pause partway ("pause_turn"); send it back to finish,
+  // as long as there's time left before Netlify's 30-second limit.
+  for (let round = 0; round < 3; round++) {
+    const msLeft = CLAUDE_TIMEOUT_MS - (Date.now() - started);
+    if (msLeft < 4000) break;
+    const r = await postClaude(apiKey, { model: MODEL, max_tokens: 4000, tools, messages }, msLeft);
+    if (r.error) {
+      if (content.length && r.error === 'timeout') break; // use what we have
+      return r;
+    }
+    (r.data.content || []).forEach(b => content.push(b));
+    stopReason = r.data.stop_reason || '';
+    if (stopReason !== 'pause_turn') break;
+    messages.push({ role: 'assistant', content: r.data.content });
+  }
+
+  // Every link the search returned or cited. Results must come from these
+  // pages (or at least these stores), so Claude can't make up a link.
   const seen = new Set();
+  const hosts = new Set();
   const text = [];
-  (data.content || []).forEach(block => {
+  let searches = 0;
+  content.forEach(block => {
+    if (block.type === 'server_tool_use') searches++;
     if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
-      block.content.forEach(r => { if (r && r.url) seen.add(r.url); });
+      block.content.forEach(x => { if (x && x.url) { seen.add(normLink(x.url)); hosts.add(hostOf(x.url)); } });
     }
     if (block.type === 'text') {
       text.push(block.text || '');
-      (block.citations || []).forEach(c => { if (c && c.url) seen.add(c.url); });
+      (block.citations || []).forEach(c => { if (c && c.url) { seen.add(normLink(c.url)); hosts.add(hostOf(c.url)); } });
     }
   });
+  const diag = { stopReason, searches, pagesFound: seen.size, listed: 0, kept: 0, needCheck: 0, ms: Date.now() - started };
   const parsed = parseClaudeJson(text.join('\n'));
-  if (!parsed) return { error: 'no_results', searched: seen.size > 0 };
+  if (!parsed) return { error: 'no_results', diag: { ...diag, parsed: false } };
+  diag.parsed = true;
+  diag.listed = parsed.results.length;
 
-  const strip = (u) => String(u || '').replace(/[?#].*$/, '').replace(/\/$/, '');
-  const seenStripped = new Set(Array.from(seen, strip));
   const out = [];
   const urls = new Set();
   for (const r of parsed.results) {
-    if (!r || typeof r.url !== 'string' || !/^https:\/\//i.test(r.url)) continue;
-    if (!seen.has(r.url) && !seenStripped.has(strip(r.url))) continue; // not from the search: drop it
-    if (urls.has(strip(r.url))) continue;
+    if (!r || typeof r.url !== 'string' || !/^https?:\/\//i.test(r.url.trim())) continue;
+    const url = r.url.trim().replace(/^http:/i, 'https:');
+    const key = normLink(url);
+    if (!key || urls.has(key)) continue;
+    // Exact page from the search: trusted. Same store, different page: keep it
+    // only if the price check can open it and read a price ("verify").
+    let needsCheck = false;
+    if (!seen.has(key)) {
+      if (!hosts.has(hostOf(url))) continue;
+      needsCheck = true;
+    }
     const price = typeof r.price === 'number' ? r.price : parseFloat(String(r.price || '').replace(/[^0-9.]/g, ''));
     if (!(price > 0)) continue;
-    urls.add(strip(r.url));
+    urls.add(key);
+    if (needsCheck) diag.needCheck++;
     out.push({
-      store: String(r.store || '').slice(0, 60) || storeFromUrl(r.url),
+      store: String(r.store || '').slice(0, 60) || storeFromUrl(url),
       title: String(r.title || '').slice(0, 160),
       price: Math.round(price * 100) / 100,
       onSale: !!r.onSale,
-      url: r.url.slice(0, 1000),
+      url: url.slice(0, 1000),
       match: r.match === 'same' ? 'same' : 'similar',
-      confirmed: null
+      confirmed: null,
+      needsCheck
     });
     if (out.length >= MAX_RESULTS) break;
   }
-  return { results: out, summary: String(parsed.summary || '').slice(0, 300) };
+  diag.kept = out.length;
+  return { results: out, summary: String(parsed.summary || '').slice(0, 300), diag };
 }
 
 // Cheapest first; rows with no price go last.
@@ -282,7 +326,8 @@ function serialize(cache) {
     summary: cache.summary || '',
     searchedAtMs: cache.searchedAtMs || null,
     verifiedAtMs: cache.verifiedAtMs || null,
-    itemName: cache.itemName || ''
+    itemName: cache.itemName || '',
+    diag: cache.diag || null
   };
 }
 
@@ -353,13 +398,13 @@ async function handler(event) {
           const error = found.error === 'bad_key' && usingShared ? 'shared_key_problem' : found.error;
           const errorStatus = error === 'no_results' ? 200 : 502;
           if (error === 'no_results') {
-            const cache = { results: withOriginal([], r.item), summary: '', searchedAtMs: Date.now(), verifiedAtMs: null, itemName: r.item.name };
+            const cache = { results: withOriginal([], r.item), summary: '', searchedAtMs: Date.now(), verifiedAtMs: null, itemName: r.item.name, diag: found.diag || null };
             await r.cacheRef.set(cache);
             return respond(200, { search: serialize(cache), usedShared: usingShared });
           }
           return respond(errorStatus, { error });
         }
-        const cache = { results: withOriginal(found.results, r.item), summary: found.summary, searchedAtMs: Date.now(), verifiedAtMs: null, itemName: r.item.name };
+        const cache = { results: withOriginal(found.results, r.item), summary: found.summary, searchedAtMs: Date.now(), verifiedAtMs: null, itemName: r.item.name, diag: found.diag || null };
         await r.cacheRef.set(cache);
         return respond(200, { search: serialize(cache), usedShared: usingShared });
       }
@@ -370,8 +415,11 @@ async function handler(event) {
         const snap = await r.cacheRef.get();
         if (!snap.exists) return respond(404, { error: 'no_search' });
         const cache = snap.data();
-        const checked = await Promise.all((cache.results || []).map(checkOne));
+        const checked = (await Promise.all((cache.results || []).map(checkOne)))
+          // A link that wasn't itself in the search results stays only if it opened and showed a price.
+          .filter(x => !x.needsCheck || x.confirmed);
         checked.sort(byPrice);
+        if (cache.diag) cache.diag.droppedAfterCheck = (cache.results || []).length - checked.length;
         const updated = { ...cache, results: checked, verifiedAtMs: Date.now() };
         await r.cacheRef.set(updated);
         return respond(200, { search: serialize(updated) });
