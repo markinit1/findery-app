@@ -151,6 +151,7 @@ async function init() {
     showBackLink();
     isOwner = !!listData.isOwner;
     ownerFirstName = listData.ownerName || null;
+    renderOwnerSizes(listData.ownerSizes || {});
     // The owner only ever gets back gifts that are already revealed.
     claimState = claimsData.success ? normalizeClaims(claimsData.claims || {}) : {};
     ownerRevealed = !!claimsData.revealed;
@@ -244,6 +245,39 @@ function render(listName, eventDate, items) {
   shareGrid.classList.remove('hidden');
   loadTalkCounts();
   setupListChat(items);
+}
+
+// ===== "My sizes" card (Drop 16) =====
+const SIZE_LABELS = { shirt: 'Shirt', pants: 'Pants', shoe: 'Shoe', hat: 'Hat', ring: 'Ring', other: 'Other' };
+function renderOwnerSizes(sizes) {
+  const existing = document.getElementById('owner-sizes');
+  if (existing) existing.remove();
+  const keys = Object.keys(SIZE_LABELS).filter(k => sizes[k]);
+  if (!keys.length || isOwner) return;
+  const box = document.createElement('div');
+  box.id = 'owner-sizes';
+  box.className = 'owner-sizes';
+  const title = document.createElement('p');
+  title.className = 'owner-sizes-title';
+  title.textContent = `\u{1F4CF} ${ownerFirstName || 'Their'}\u2019s sizes`;
+  box.appendChild(title);
+  const grid = document.createElement('div');
+  grid.className = 'owner-sizes-grid';
+  keys.forEach(k => {
+    const cell = document.createElement('div');
+    const label = document.createElement('span');
+    label.className = 'owner-sizes-label';
+    label.textContent = SIZE_LABELS[k];
+    const val = document.createElement('span');
+    val.className = 'owner-sizes-value';
+    val.textContent = sizes[k];
+    cell.appendChild(label);
+    cell.appendChild(val);
+    grid.appendChild(cell);
+  });
+  box.appendChild(grid);
+  const content = document.getElementById('share-content');
+  content.insertBefore(box, document.getElementById('chat-bar'));
 }
 
 // ===== Givers' chat for the whole list (Drop 14) =====
@@ -396,6 +430,14 @@ function buildShareCard(item) {
     meta.appendChild(store);
   }
   body.appendChild(meta);
+  const variantBits = [item.size && `Size ${item.size}`, item.color && `Color ${item.color}`].filter(Boolean);
+  if (variantBits.length) {
+    const v = document.createElement('div');
+    v.className = 'share-card-variant';
+    variantBits.forEach(t => { const chip = document.createElement('span'); chip.textContent = t; v.appendChild(chip); });
+    body.appendChild(v);
+  }
+
 
   if (item.url) {
     const link = document.createElement('a');

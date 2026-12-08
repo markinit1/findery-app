@@ -142,6 +142,8 @@ const itemForm = document.getElementById('item-form');
 const itemNameInput = document.getElementById('item-name');
 const itemPriceInput = document.getElementById('item-price');
 const itemStoreInput = document.getElementById('item-store');
+const itemSizeInput = document.getElementById('item-size');
+const itemColorInput = document.getElementById('item-color');
 const itemUrlInput = document.getElementById('item-url');
 const itemImageInput = document.getElementById('item-image');
 const itemCategorySelect = document.getElementById('item-category');
@@ -608,6 +610,14 @@ function buildItemCard(item) {
   }
 
   body.appendChild(meta);
+
+  const variantText = [item.size && `Size ${item.size}`, item.color].filter(Boolean).join(' \u00b7 ');
+  if (variantText) {
+    const v = document.createElement('p');
+    v.className = 'item-card-variant';
+    v.textContent = variantText;
+    body.appendChild(v);
+  }
 
   if (item.received) {
     const gift = document.createElement('p');
@@ -1230,6 +1240,8 @@ function openItemModal(item) {
     itemNameInput.value = item.name || '';
     itemPriceInput.value = (item.price !== null && item.price !== undefined) ? item.price : '';
     itemStoreInput.value = item.store || '';
+    itemSizeInput.value = item.size || '';
+    itemColorInput.value = item.color || '';
     itemUrlInput.value = item.url || '';
     itemImageInput.value = item.imageUrl || '';
     itemNotesInput.value = item.notes || '';
@@ -1403,6 +1415,9 @@ parseUrlBtn.addEventListener('click', async () => {
       if (data.name) itemNameInput.value = data.name;
       if (data.price !== null && data.price !== undefined) itemPriceInput.value = data.price;
       if (data.store) itemStoreInput.value = data.store;
+      // Size/color of the exact variant in the link; don't overwrite what you typed.
+      if (data.size && !itemSizeInput.value.trim()) itemSizeInput.value = data.size;
+      if (data.color && !itemColorInput.value.trim()) itemColorInput.value = data.color;
       if (data.imageUrl) {
         const img = secureImageSrc(data.imageUrl);
         itemImageInput.value = img;
@@ -1413,7 +1428,9 @@ parseUrlBtn.addEventListener('click', async () => {
       const filledParts = [
         data.name && 'name',
         (data.price !== null && data.price !== undefined) && 'price',
-        data.imageUrl && 'photo'
+        data.imageUrl && 'photo',
+        data.size && 'size',
+        data.color && 'color'
       ].filter(Boolean);
 
       setParseStatus(
@@ -1454,6 +1471,8 @@ itemForm.addEventListener('submit', async (e) => {
     name,
     price: itemPriceInput.value !== '' ? Number(itemPriceInput.value) : null,
     store: itemStoreInput.value.trim(),
+    size: itemSizeInput.value.trim().slice(0, 40),
+    color: itemColorInput.value.trim().slice(0, 40),
     url: itemUrlInput.value.trim(),
     imageUrl: secureImageSrc(itemImageInput.value.trim()),
     category: itemCategorySelect.value || 'Uncategorized',

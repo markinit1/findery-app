@@ -103,6 +103,51 @@ window.FinderyCircles = (function () {
     setActiveTab('finds');
   }
 
+  // ---------- My sizes (Drop 16) ----------
+  const SIZE_FIELDS = [
+    ['shirt', 'Shirt / top', 'e.g. L, Men\u2019s M'],
+    ['pants', 'Pants', 'e.g. 32x30, 10'],
+    ['shoe', 'Shoe', 'e.g. 10.5 men\u2019s'],
+    ['hat', 'Hat', 'e.g. L/XL, 7 3/8'],
+    ['ring', 'Ring', 'e.g. 7'],
+    ['other', 'Anything else', 'e.g. Gloves L, prefers earth tones']
+  ];
+  function sizesSummary() {
+    const s = state.mySizes || {};
+    return SIZE_FIELDS.filter(([k]) => s[k]).slice(0, 3).map(([k, label]) => `${label.split(' ')[0]} ${s[k]}`).join(' \u00b7 ');
+  }
+  function renderMySizes() {
+    const s = state.mySizes || {};
+    setBody(`<button type="button" class="back-link" data-act="back">\u2039 People</button>
+      <h3>My sizes</h3>
+      <p class="share-result-sub">Shown at the top of every list you share, so family can shop for you without asking. Leave any blank.</p>
+      ${SIZE_FIELDS.map(([k, label, ph]) => `<label class="field-label" for="size-${k}">${esc(label)}</label>
+        <input type="text" id="size-${k}" class="field-input" maxlength="60" placeholder="${esc(ph)}" value="${esc(s[k] || '')}" autocomplete="off">`).join('')}
+      <div class="modal-actions modal-actions-split">
+        <button type="button" class="btn-ghost" data-act="cancel">Cancel</button>
+        <button type="button" class="btn-primary btn-small" data-act="save">Save</button>
+      </div>`);
+    const back = () => renderList();
+    circlesBody.querySelector('[data-act="back"]').addEventListener('click', back);
+    circlesBody.querySelector('[data-act="cancel"]').addEventListener('click', back);
+    circlesBody.querySelector('[data-act="save"]').addEventListener('click', async (e) => {
+      const sizes = {};
+      SIZE_FIELDS.forEach(([k]) => { const v = circlesBody.querySelector(`#size-${k}`).value.trim().slice(0, 60); if (v) sizes[k] = v; });
+      e.currentTarget.disabled = true;
+      try {
+        await db.collection('users').doc(currentUser.uid).set({ sizes }, { merge: true });
+        // merge keeps old keys; write the whole map so cleared ones go away
+        await db.collection('users').doc(currentUser.uid).update({ sizes });
+        state.mySizes = sizes;
+        showToast('Sizes saved', 'They\u2019ll show on the lists you share.');
+        renderList();
+      } catch (err) {
+        e.currentTarget.disabled = false;
+        showToast("Couldn't save your sizes", 'Check your connection and try again.');
+      }
+    });
+  }
+
   // ---------- Bottom tabs (Drop 15) ----------
   const tabBar = document.getElementById('tab-bar');
   function setActiveTab(tab) {
@@ -285,6 +330,11 @@ window.FinderyCircles = (function () {
         : `<p class="circles-empty">You're not in any circles yet. Start one, then send the invite link to your family.</p>`}
       ${friendsHtml()}
       <p class="circles-myname">You appear as <strong>${esc(state.myName || '—')}</strong> · <button type="button" class="link-btn" data-act="rename">Change</button></p>
+      <button type="button" class="my-sizes-row" data-act="sizes">
+        <span><span class="circle-row-name">\u{1F4CF} My sizes</span>
+          <span class="circle-row-meta my-sizes-summary">${esc(sizesSummary()) || 'Shown on your shared lists so family can shop without asking'}</span></span>
+        <span class="occ-chev">\u203a</span>
+      </button>
       <div class="alerts-row">
         <span class="alerts-row-text">Family alerts
           <small>${state.hasPushToken
@@ -328,6 +378,7 @@ window.FinderyCircles = (function () {
         showToast("Couldn't change that setting", 'Check your connection and try again.');
       }
     });
+    circlesBody.querySelector('[data-act="sizes"]').addEventListener('click', renderMySizes);
     circlesBody.querySelector('[data-act="rename"]').addEventListener('click', async () => {
       await askForName(false);
       renderList();
@@ -1497,6 +1548,7 @@ window.FinderyCircles = (function () {
       const u = userDoc.exists ? userDoc.data() : {};
       state.myName = u.displayName || null;
       state.notifyFamily = u.notifyFamily !== false;
+      state.mySizes = (u.sizes && typeof u.sizes === 'object') ? u.sizes : {};
       state.hasPushToken = !!u.fcmToken;
     } catch (err) {
       state.myName = null;

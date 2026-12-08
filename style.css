@@ -1870,3 +1870,19 @@ body.bp-open { overflow: hidden; }
 .chat-list { flex: 0 1 auto; min-height: 0; max-height: 46vh; }
 .chat-card .talk-compose-row { margin-top: 0; }
 .chat-item-tag { max-width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+
+/* ============ SIZE & COLOR + MY SIZES (Drop 16) ============ */
+.field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.field-pair .field-input { width: 100%; box-sizing: border-box; }
+.item-card-variant { margin: 4px 0 0; font-size: 0.76rem; color: #7A6553; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.share-card-variant { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 2px; }
+.share-card-variant span { font-size: 0.74rem; font-weight: 600; color: var(--walnut); background: #FBF3E6; border: 1px solid rgba(184, 134, 11, 0.35); border-radius: 999px; padding: 2px 9px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
+.owner-sizes { background: #fff; border: 1.5px solid rgba(184, 134, 11, 0.3); border-radius: var(--radius-sm); padding: 12px 16px; margin: 0 0 12px; }
+.owner-sizes-title { margin: 0 0 8px; font-weight: 700; color: var(--walnut); font-size: 0.92rem; }
+.owner-sizes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px 12px; }
+.owner-sizes-grid > div { display: flex; flex-direction: column; min-width: 0; }
+.owner-sizes-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: #9A8573; font-weight: 700; }
+.owner-sizes-value { font-size: 0.9rem; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.my-sizes-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin: 4px 0 12px; padding: 12px 14px; text-align: left; font: inherit; cursor: pointer; background: #FBF5EC; border: 1px solid rgba(184, 134, 11, 0.28); border-radius: var(--radius-sm); }
+.my-sizes-row > span:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.my-sizes-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
