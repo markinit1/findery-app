@@ -39,7 +39,9 @@ exports.handler = async (event) => {
           price: typeof data.price === 'number' ? data.price : null,
           imageUrl: data.imageUrl || null,
           url: data.url || null,
-          store: data.store || null
+          store: data.store || null,
+          size: typeof data.size === 'string' && data.size ? data.size : null,
+          color: typeof data.color === 'string' && data.color ? data.color : null
         };
       });
 
@@ -64,6 +66,12 @@ exports.handler = async (event) => {
 
     const ownerSnap = await db.collection('users').doc(ownerId).get();
     const ownerName = (ownerSnap.exists && ownerSnap.data().displayName) || null;
+    // "My sizes" the owner chose to fill in (shirt, pants, shoe...), shown to givers.
+    const rawSizes = (ownerSnap.exists && ownerSnap.data().sizes) || {};
+    const ownerSizes = {};
+    ['shirt', 'pants', 'shoe', 'hat', 'ring', 'other'].forEach(k => {
+      if (typeof rawSizes[k] === 'string' && rawSizes[k].trim()) ownerSizes[k] = rawSizes[k].trim().slice(0, 60);
+    });
 
     return respond(200, {
       success: true,
@@ -72,6 +80,7 @@ exports.handler = async (event) => {
       isOwner,
       theme,
       ownerName,
+      ownerSizes,
       items
     });
   } catch (err) {

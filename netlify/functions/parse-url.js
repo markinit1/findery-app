@@ -1,5 +1,6 @@
 const cheerio = require('cheerio');
 const { readProduct } = require('./_lib/priceParser');
+const { readVariantDetails } = require('./_lib/variantDetails');
 
 const DESKTOP_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
@@ -84,11 +85,15 @@ exports.handler = async (event) => {
       });
     }
 
+    let variant = { size: null, color: null };
+    try { variant = readVariantDetails(html, targetUrl); } catch (e) { /* optional extra */ }
     const result = {
       name: product.name,
       price: product.price,
       imageUrl: secureImageUrl(imageUrl, targetUrl),
-      store
+      store,
+      size: variant.size,
+      color: variant.color
     };
     const foundAnything = !!(result.name || result.price !== null || result.imageUrl);
     // url: the cleaned-up link, so the app saves just the link, not the share text.
