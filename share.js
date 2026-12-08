@@ -165,7 +165,18 @@ async function init() {
 // Signed-in Findery users (e.g. family opening a list from a circle) get a
 // way back into the app. Visitors from a public link don't need one.
 function showBackLink() {
-  if (authToken && sharePageBack) sharePageBack.classList.remove('hidden');
+  if (authToken && sharePageBack) {
+    // Came from a circle or occasion: go back there, not to the home page.
+    const back = new URLSearchParams(window.location.search).get('back');
+    if (back === 'people') {
+      sharePageBack.href = '/?people=1';
+      sharePageBack.textContent = '\u2190 Back to People';
+    } else if (back && /^circle=[\w-]+(&occasion=[\w-]+)?$/.test(back)) {
+      sharePageBack.href = `/?${back}`;
+      sharePageBack.textContent = back.includes('occasion=') ? '\u2190 Back to the occasion' : '\u2190 Back to the circle';
+    }
+    sharePageBack.classList.remove('hidden');
+  }
 }
 
 function applyTheme(theme) {
@@ -232,11 +243,128 @@ function render(listName, eventDate, items) {
   items.forEach(item => shareGrid.appendChild(buildShareCard(item)));
   shareGrid.classList.remove('hidden');
   loadTalkCounts();
+  setupListChat(items);
 }
+
+// ===== Givers' chat for the whole list (Drop 14) =====
+const chatBar = document.getElementById('chat-bar');
+const chatBarSub = document.getElementById('chat-bar-sub');
+const chatSheet = document.getElementById('chat-sheet');
+const chatList = document.getElementById('chat-list');
+const chatItemSelect = document.getElementById('chat-item');
+const chatText = document.getElementById('chat-text');
+const chatSend = document.getElementById('chat-send');
+let chatTimer = null;
+
+function chatUrl() {
+  const p = new URLSearchParams({ listId: shareId });
+  if (!authToken) p.set('guestId', getGuestId());
+  return `/.netlify/functions/list-chat?${p.toString()}`;
+}
+
+async function refreshChatBar() {
+  if (!authToken) { chatBarSub.textContent = 'Plan gifts together'; return; }
+  try {
+    const res = await fetch('/.netlify/functions/list-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ action: 'mine' }) });
+    const data = await res.json();
+    const n = data.success ? (data.unreadByList || {})[shareId] || 0 : 0;
+    const chat = data.success ? (data.chats || []).find(c => c.listId === shareId) : null;
+    chatBar.classList.toggle('chat-bar-new', n > 0);
+    chatBarSub.textContent = n ? `${n} new message${n === 1 ? '' : 's'}` : chat ? `${chat.lastBy}: ${chat.lastText}` : 'Plan gifts together';
+  } catch (e) { /* leave it */ }
+}
+
+function setupListChat(items) {
+  if (isOwner) return; // the owner never sees the givers' chat
+  chatItemSelect.innerHTML = '<option value="">About the whole list</option>' +
+    items.map(i => `<option value="${String(i.id).replace(/"/g, '&quot;')}">About: ${String(i.name || 'Item').replace(/[<&]/g, c => c === '<' ? '&lt;' : '&amp;').slice(0, 60)}</option>`).join('');
+  document.getElementById('chat-private-note').textContent = `\u{1F512} Private: ${ownerFirstName || 'they'} can\u2019t see this chat.`;
+  chatBar.classList.remove('hidden');
+  refreshChatBar();
+  if (params.get('chat')) openListChat('');
+}
+
+function renderListChat(messages) {
+  chatList.innerHTML = '';
+  if (!messages.length) {
+    chatList.appendChild(el('p', 'talk-empty', 'No messages yet. Say who\u2019s getting what, or plan to split a bigger gift.'));
+    return;
+  }
+  messages.forEach(m => {
+    const row = el('div', 'talk-msg' + (m.mine ? ' talk-msg-mine' : ''));
+    row.appendChild(el('p', 'talk-meta', `${m.mine ? 'You' : m.by} · ${timeAgo(m.sentAtMs)}`));
+    if (m.itemId) {
+      const tag = el('button', 'chat-item-tag', `\u{1F381} ${m.itemName || 'Item'}`);
+      tag.type = 'button';
+      tag.addEventListener('click', () => {
+        chatSheet.classList.add('hidden');
+        const card = document.querySelector(`[data-item-card="${CSS.escape(m.itemId)}"]`);
+        if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); card.classList.add('card-flash'); setTimeout(() => card.classList.remove('card-flash'), 1600); }
+      });
+      row.appendChild(tag);
+    }
+    row.appendChild(el('p', 'talk-text', m.text));
+    chatList.appendChild(row);
+  });
+  chatList.scrollTop = chatList.scrollHeight;
+}
+
+async function loadListChat() {
+  try {
+    const res = await fetch(chatUrl(), { headers: authHeaders() });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.reason);
+    renderListChat(data.messages || []);
+  } catch (err) {
+    if (!chatList.children.length) chatList.innerHTML = '<p class="talk-empty">Couldn\u2019t load the chat. Check your connection and try again.</p>';
+  }
+}
+
+function openListChat(itemId) {
+  chatItemSelect.value = itemId || '';
+  chatList.innerHTML = '<p class="talk-empty">Loading\u2026</p>';
+  chatSheet.classList.remove('hidden');
+  loadListChat().then(refreshChatBar);
+  clearInterval(chatTimer);
+  chatTimer = setInterval(loadListChat, 15000);
+}
+
+function closeListChat() {
+  chatSheet.classList.add('hidden');
+  clearInterval(chatTimer);
+  refreshChatBar();
+}
+
+chatBar.addEventListener('click', () => openListChat(''));
+document.getElementById('chat-close').addEventListener('click', closeListChat);
+chatSheet.addEventListener('click', (e) => { if (e.target === chatSheet) closeListChat(); });
+
+chatSend.addEventListener('click', async () => {
+  const text = chatText.value.trim();
+  if (!text) return;
+  chatSend.disabled = true;
+  try {
+    const res = await fetch('/.netlify/functions/list-chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ action: 'send', listId: shareId, text, itemId: chatItemSelect.value || undefined, ...(await guestFields(true)) })
+    });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.reason);
+    chatText.value = '';
+    chatItemSelect.value = '';
+    await loadListChat();
+  } catch (err) {
+    showShareToast('That didn\u2019t send. Check your connection and try again.');
+  } finally {
+    chatSend.disabled = false;
+  }
+});
 
 function buildShareCard(item) {
   const card = document.createElement('div');
   card.className = 'share-card';
+  card.dataset.itemCard = item.id;
 
   const img = document.createElement('img');
   img.className = 'share-card-image';
@@ -465,6 +593,15 @@ const talkChatList = document.getElementById('talk-chat-list');
 const talkChatText = document.getElementById('talk-chat-text');
 const talkChatBtn = document.getElementById('talk-chat-btn');
 let talkCounts = {};
+const talkToChat = document.createElement('button');
+talkToChat.type = 'button';
+talkToChat.className = 'link-btn talk-to-chat hidden';
+talkQuestionsPane.appendChild(talkToChat);
+talkToChat.addEventListener('click', () => {
+  const item = talkItem;
+  talkSheet.classList.add('hidden');
+  openListChat(item ? item.id : '');
+});
 let talkItem = null;
 
 function talkQuery(extra) {
@@ -483,8 +620,9 @@ function updateTalkLink(btn, count) {
   }
   const bits = [];
   if (count && count.questions) bits.push(`${count.questions} question${count.questions === 1 ? '' : 's'}`);
-  if (count && count.chat) bits.push(`${count.chat} in chat`);
-  btn.textContent = bits.length ? `\u{1F4AC} ${bits.join(' · ')}` : '\u{1F4AC} Ask or chat';
+  btn.textContent = count && count.questions
+    ? `\u{1F4AC} ${count.questions} question${count.questions === 1 ? '' : 's'}`
+    : `\u{1F4AC} Ask ${ownerFirstName || 'a question'}`;
 }
 
 async function loadTalkCounts() {
@@ -531,7 +669,10 @@ async function openTalk(item) {
   talkTitle.textContent = item.name;
   const owner = ownerFirstName || 'They';
   // The owner only ever sees questions; the chat tab doesn't exist for them.
-  talkTabs.classList.toggle('hidden', isOwner);
+  talkTabs.classList.add('hidden'); // the givers' chat now lives on the list, not each item
+  talkChatPane.classList.add('hidden');
+  talkToChat.classList.toggle('hidden', isOwner);
+  talkToChat.textContent = `\u{1F4AC} Talk about this with the other givers`;
   talkAsk.classList.toggle('hidden', isOwner);
   document.getElementById('talk-tab-questions').textContent = isOwner ? 'Questions' : `Ask ${owner}`;
   document.getElementById('talk-private-note').textContent = `\u{1F512} Private: ${owner} can’t see this chat.`;

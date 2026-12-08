@@ -187,6 +187,19 @@ window.FinderyBetterPrice = (function () {
     frame(`<div class="bp-working"><span class="bp-spinner" aria-hidden="true"></span><p>${esc(text)}</p></div>`);
   }
 
+  // When nothing turns up, say what the search actually did, so a screenshot
+  // tells us whether Claude found nothing or Findery threw results away.
+  function diagLine(search) {
+    const d = search.diag;
+    const others = (search.results || []).filter(r => !r.original).length;
+    if (!d || others) return '';
+    const parts = [`${d.searches || 0} web search${d.searches === 1 ? '' : 'es'}`, `${d.pagesFound || 0} pages found`];
+    if (d.parsed === false) parts.push('no store list came back' + (d.stopReason ? ` (${d.stopReason})` : ''));
+    else parts.push(`${d.listed || 0} store${d.listed === 1 ? '' : 's'} listed`, `${d.kept || 0} kept`);
+    if (d.droppedAfterCheck) parts.push(`${d.droppedAfterCheck} link${d.droppedAfterCheck === 1 ? '' : 's'} didn\u2019t open`);
+    return `<p class="bp-small bp-diag">Search details: ${esc(parts.join(' \u00b7 '))}</p>`;
+  }
+
   function renderResults(search, checking) {
     const results = search.results || [];
     const rows = results.map((r, i) => {
@@ -215,6 +228,7 @@ window.FinderyBetterPrice = (function () {
       ${results.length
         ? `${search.summary ? `<p class="bp-text">${esc(search.summary)}</p>` : ''}${results.every(r => r.original) ? '<p class="bp-text">Claude didn\u2019t find this item at other stores. Try again later, or make the name more specific (brand and model help).</p>' : ''}<ul class="bp-list">${rows}</ul>`
         : '<p class="bp-text">Claude didn’t find this item at any stores. Try again later, or edit the name to be more specific (brand and model help).</p>'}
+      ${diagLine(search)}
       <p class="bp-small">Searched ${esc(timeAgo(search.searchedAtMs))}. Prices change, so check the store before you buy.
         ${checking ? '' : '<button type="button" class="link-btn" data-act="again">Search again</button>'}</p>`);
     const again = sheet.querySelector('[data-act="again"]');

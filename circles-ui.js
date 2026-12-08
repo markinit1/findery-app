@@ -32,6 +32,9 @@ window.FinderyCircles = (function () {
     inboxUnsub: null,
     friendCode: null,
     circleMembers: {},    // uid -> name, for everyone in my circles (not me)
+    chats: [],            // givers' chats I'm in: [{ listId, listName, ownerName, lastMs, lastText, lastBy, unread }]
+    chatUnread: {},       // listId -> unread count
+    chatUnreadTotal: 0,
     overview: null,       // last circle-overview response
     nameResolve: null     // resolves when the name prompt is saved
   };
@@ -245,6 +248,7 @@ window.FinderyCircles = (function () {
     setBody(`
       <h3>People</h3>
       ${inboxHtml()}
+      ${chatsHtml()}
       <p class="field-label circles-section-label" style="margin-top:6px !important">Circles</p>
       <p class="share-date-hint" style="margin-top:0">Share lists and plan occasions like Christmas together.</p>
       ${state.circles.length
@@ -341,6 +345,13 @@ window.FinderyCircles = (function () {
     return data;
   }
 
+  // Link to a list page that remembers where you came from, so its back link
+  // returns to this circle or occasion instead of your own home page.
+  function listHref(listId, circleId, occasionId) {
+    const back = occasionId ? `circle=${circleId}&occasion=${occasionId}` : `circle=${circleId}`;
+    return `share.html?id=${encodeURIComponent(listId)}&back=${encodeURIComponent(back)}`;
+  }
+
   async function renderCircle(circleId) {
     showLoading();
     let ov;
@@ -366,7 +377,7 @@ window.FinderyCircles = (function () {
     const looseLists = ov.lists.filter(l => l.occasionIds.length === 0)
       .sort((a, b) => (a.eventDate || '9999').localeCompare(b.eventDate || '9999'));
     const listRows = looseLists.map(l => `
-      <li><a class="circle-row" href="share.html?id=${encodeURIComponent(l.id)}">
+      <li><a class="circle-row" href="${listHref(l.id, circleId)}">
         <span class="circle-row-name">${esc(l.isMine ? 'Your list' : l.ownerName)} · ${esc(l.name)}</span>
         <span class="circle-row-meta">${l.eventDate ? esc(fmtDate(l.eventDate)) + ' · ' : ''}${l.itemCount} item${l.itemCount === 1 ? '' : 's'} ›</span>
       </a></li>`).join('');
@@ -538,9 +549,9 @@ window.FinderyCircles = (function () {
       }
       const highlight = giftee && m.uid === giftee.uid ? ' occasion-list-row-santa' : '';
       return theirs.map(l => `
-        <a class="occasion-list-row${highlight}" href="share.html?id=${encodeURIComponent(l.id)}">
+        <a class="occasion-list-row${highlight}" href="${listHref(l.id, circleId, occasionId)}">
           <span class="circle-row-name">${m.isMe ? 'Your list' : `${esc(m.name)}'s list`}${theirs.length > 1 ? ` · ${esc(l.name)}` : ''}</span>
-          <span class="circle-row-meta">${l.itemCount} item${l.itemCount === 1 ? '' : 's'} ›</span>
+          <span class="circle-row-meta">${!m.isMe && state.chatUnread[l.id] ? `<span class="chat-count">\u{1F4AC} ${state.chatUnread[l.id]} new</span> \u00b7 ` : ''}${l.itemCount} item${l.itemCount === 1 ? '' : 's'} ›</span>
         </a>`).join('');
     }).join('');
 
@@ -554,7 +565,7 @@ window.FinderyCircles = (function () {
         <p class="occasion-hero-name">${esc(occ.name)}</p>
         <p class="occasion-hero-date">${esc(subtitle)}</p>
       </div>
-      ${santaCardHtml(occ, ov, listsIn)}
+      ${santaCardHtml(occ, ov, listsIn, circleId, occasionId)}
       <div class="occasion-lists">${rows}</div>
       <p class="share-date-hint occasion-hint">Tap someone's list to see it and claim gifts. Claims stay hidden from the person whose list it is.</p>
       <div class="modal-actions modal-actions-split">
@@ -575,7 +586,7 @@ window.FinderyCircles = (function () {
   }
 
   // ---------- Secret Santa ----------
-  function santaCardHtml(occ, ov, listsIn) {
+  function santaCardHtml(occ, ov, listsIn, circleId, occasionId) {
     const s = occ.santa || {};
     const limitText = s.limit ? ` \u00b7 $${s.limit} limit` : '';
     if (!s.enabled) {
@@ -602,7 +613,7 @@ window.FinderyCircles = (function () {
     const g = s.myGiftee;
     const theirList = listsIn.find(l => l.ownerId === g.uid);
     const action = theirList
-      ? `<a class="btn-primary btn-small santa-see-list" href="share.html?id=${encodeURIComponent(theirList.id)}">See ${esc(g.name)}'s list</a>`
+      ? `<a class="btn-primary btn-small santa-see-list" href="${listHref(theirList.id, circleId, occasionId)}">See ${esc(g.name)}'s list</a>`
       : `<p class="santa-note">${esc(g.name)} hasn't added a list yet.</p>`;
     return `<div class="santa-card santa-card-drawn">
       <p class="santa-title">\ud83c\udf85 Secret Santa${esc(limitText)}</p>
@@ -743,8 +754,36 @@ window.FinderyCircles = (function () {
 
   // ---------- Inbox (finds sent to you, list requests, shared lists) ----------
   function updateBadge() {
-    circlesBtn.classList.toggle('has-dot', state.inbox.length > 0);
+    circlesBtn.classList.toggle('has-dot', state.inbox.length > 0 || state.chatUnreadTotal > 0);
   }
+
+  // ---------- Givers' chats (Drop 14) ----------
+  async function loadChats() {
+    if (!currentUser) return;
+    try {
+      const data = await api('list-chat', { body: { action: 'mine' } });
+      state.chats = data.chats || [];
+      state.chatUnread = data.unreadByList || {};
+      state.chatUnreadTotal = data.totalUnread || 0;
+    } catch (err) { /* keep what we have */ }
+    updateBadge();
+  }
+
+  function chatsHtml() {
+    if (!state.chats.length) return '';
+    const rows = state.chats.slice(0, 8).map(c => `
+      <li><a class="circle-row chat-row${c.unread ? ' chat-row-new' : ''}" href="share.html?id=${encodeURIComponent(c.listId)}&chat=1&back=people">
+        <span class="circle-row-name">${esc(c.ownerName)}'s list \u00b7 ${esc(c.listName)}${c.unread ? ` <span class="chat-count">${c.unread} new</span>` : ''}</span>
+        <span class="circle-row-meta chat-row-last">${esc(c.lastBy)}: ${esc(c.lastText)}</span>
+      </a></li>`).join('');
+    return `<p class="field-label circles-section-label" style="margin-top:4px !important">Givers\u2019 chats</p>
+      <p class="share-date-hint" style="margin-top:0">Private: the person whose list it is can\u2019t see these.</p>
+      <ul class="circles-ul">${rows}</ul>`;
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && currentUser) loadChats();
+  });
 
   function watchInbox() {
     if (state.inboxUnsub) state.inboxUnsub();
@@ -1135,8 +1174,8 @@ window.FinderyCircles = (function () {
     const params = new URLSearchParams(window.location.search);
     const circle = params.get('circle');
     const occasion = params.get('occasion');
-    if (circle && occasion) {
-      try { sessionStorage.setItem(OPEN_KEY, JSON.stringify({ circle, occasion })); } catch (e) { /* ignore */ }
+    if (circle) {
+      try { sessionStorage.setItem(OPEN_KEY, JSON.stringify({ circle, occasion: occasion || null })); } catch (e) { /* ignore */ }
       params.delete('circle');
       params.delete('occasion');
       const rest = params.toString();
@@ -1150,7 +1189,8 @@ window.FinderyCircles = (function () {
     if (!target) return;
     try { sessionStorage.removeItem(OPEN_KEY); } catch (e) { /* ignore */ }
     openModal();
-    await renderOccasion(target.circle, target.occasion);
+    if (target.occasion) await renderOccasion(target.circle, target.occasion);
+    else await renderCircle(target.circle);
   }
 
   // ---------- hooks used by app.js ----------
@@ -1165,7 +1205,7 @@ window.FinderyCircles = (function () {
       state.myName = null;
     }
     if (!state.myName) await askForName(true);
-    await Promise.all([loadMyCircles(), loadFriends(), loadInboxOnce()]);
+    await Promise.all([loadMyCircles(), loadFriends(), loadInboxOnce(), loadChats()]);
     watchInbox();
     await handlePendingJoin();
     await handlePendingFriend();
@@ -1176,6 +1216,9 @@ window.FinderyCircles = (function () {
     if (state.inboxUnsub) { state.inboxUnsub(); state.inboxUnsub = null; }
     state.friends = [];
     state.inbox = [];
+    state.chats = [];
+    state.chatUnread = {};
+    state.chatUnreadTotal = 0;
     state.friendCode = null;
     updateBadge();
     state.circles = [];
@@ -1200,7 +1243,7 @@ window.FinderyCircles = (function () {
   circlesBtn.addEventListener('click', async () => {
     openModal();
     showLoading();
-    await Promise.all([loadMyCircles(), loadFriends()]);
+    await Promise.all([loadMyCircles(), loadFriends(), loadChats()]);
     renderList();
   });
   circlesModal.addEventListener('click', (e) => { if (e.target === circlesModal) closeModal(); });

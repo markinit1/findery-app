@@ -1737,3 +1737,32 @@ body.bp-open { overflow: hidden; }
 .manual-sale-row { display: flex; gap: 8px; align-items: center; }
 .manual-sale-row .field-input { flex: 1; margin: 0; }
 .manual-sale-active { margin: 0; font-size: 0.82rem; color: #2F6234; }
+
+/* ============ GIVERS' CHAT PER LIST (Drop 14) ============ */
+.chat-bar {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; margin: 0 0 14px; padding: 12px 16px;
+  background: #fff; border: 1.5px solid rgba(139, 90, 52, 0.22); border-radius: var(--radius-sm);
+  cursor: pointer; text-align: left; font: inherit;
+}
+.chat-bar.hidden { display: none; }
+.chat-bar-main { font-weight: 700; color: var(--walnut); font-size: 0.95rem; }
+.chat-bar-sub { font-size: 0.8rem; color: #7A6553; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-bar-new { border-color: #8A2A22; box-shadow: 0 0 0 1px #8A2A22 inset; }
+.chat-bar-new .chat-bar-sub { color: #8A2A22; font-weight: 700; }
+.chat-card { display: flex; flex-direction: column; max-height: 86vh; }
+.chat-list { flex: 1; min-height: 160px; max-height: 50vh; overflow-y: auto; }
+.chat-item-select { margin-bottom: 8px; font-size: 0.85rem; padding: 8px 10px; }
+.chat-item-tag {
+  display: inline-block; margin: 2px 0 4px; padding: 2px 9px; border-radius: 999px;
+  border: 1px solid rgba(184, 134, 11, 0.4); background: #FBF3E6; color: var(--walnut);
+  font: inherit; font-size: 0.74rem; font-weight: 600; cursor: pointer;
+}
+.talk-to-chat { display: block; margin: 12px auto 2px; font-size: 0.84rem; }
+.card-flash { animation: card-flash 1.6s ease; }
+@keyframes card-flash { 0%, 100% { box-shadow: none; } 30% { box-shadow: 0 0 0 3px #B8860B; } }
+.chat-count { display: inline-block; background: #8A2A22; color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 0.7rem; font-weight: 700; margin-left: 4px; }
+.chat-row-last { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.chat-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.chat-row-new .circle-row-name { font-weight: 700; }
+#chat-text, #talk-ask-text, .talk-compose textarea { font-family: inherit; }

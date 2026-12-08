@@ -31,6 +31,10 @@
   <main id="share-content" class="share-content">
     <p id="share-loading" class="share-status">Loading list…</p>
     <p id="share-error" class="share-status hidden">This list couldn't be found — the link may be wrong or the list was deleted.</p>
+    <button type="button" id="chat-bar" class="chat-bar hidden">
+      <span class="chat-bar-main">&#128172; Givers&rsquo; chat</span>
+      <span class="chat-bar-sub" id="chat-bar-sub">Plan gifts together</span>
+    </button>
     <div id="share-grid" class="share-grid hidden"></div>
   </main>
 </div>
@@ -80,6 +84,26 @@
         <div class="talk-compose-row talk-compose-row-end">
           <button type="button" class="btn-primary btn-small" id="talk-chat-btn">Send</button>
         </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="chat-sheet" class="modal-overlay hidden">
+  <div class="modal-card chat-card">
+    <div class="talk-head">
+      <h3 id="chat-title">Givers&rsquo; chat</h3>
+      <button type="button" class="talk-close" id="chat-close" aria-label="Close">&times;</button>
+    </div>
+    <p class="talk-private" id="chat-private-note">&#128274; Private: they can&rsquo;t see this chat.</p>
+    <div id="chat-list" class="talk-list chat-list"></div>
+    <div class="talk-compose">
+      <select id="chat-item" class="field-input chat-item-select" aria-label="About an item (optional)">
+        <option value="">About the whole list</option>
+      </select>
+      <textarea id="chat-text" class="field-input" rows="2" maxlength="500" placeholder="Who&rsquo;s getting what? Want to split something?"></textarea>
+      <div class="talk-compose-row talk-compose-row-end">
+        <button type="button" class="btn-primary btn-small" id="chat-send">Send</button>
       </div>
     </div>
   </div>
