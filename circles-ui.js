@@ -601,6 +601,70 @@ window.FinderyCircles = (function () {
     });
   }
 
+  // Edit occasion: the starter can change the name, date and decorations.
+  function renderEditOccasion(circleId, occ) {
+    const theme = occ.theme || 'classic';
+    setBody(`
+      <button type="button" class="back-link" data-act="back">\u2039 ${esc(occ.name)}</button>
+      <h3>Edit occasion</h3>
+      <label class="field-label" for="occ-name">Occasion</label>
+      <input type="text" id="occ-name" class="field-input" maxlength="50" value="${esc(occ.name)}">
+      <label class="field-label" for="occ-date" style="margin-top:14px;">Date <span class="field-optional">(optional)</span></label>
+      <input type="date" id="occ-date" class="field-input" value="${esc(occ.date || '')}">
+      <label class="santa-toggle-row hidden" id="occ-fill-row" style="margin-top:12px;">
+        <input type="checkbox" id="occ-fill" checked>
+        <span><strong>Use this date on lists without one</strong><small>Lists in this occasion that have no date get this one, so their countdown and Reveal work. Lists that already have a date stay as they are.</small></span>
+      </label>
+      <label class="field-label" for="occ-theme" style="margin-top:14px;">Decorations</label>
+      <select id="occ-theme" class="field-input">
+        <option value="classic"${theme === 'classic' ? ' selected' : ''}>Classic</option>
+        <option value="christmas"${theme === 'christmas' ? ' selected' : ''}>Christmas: garland, lights and snow</option>
+        <option value="birthday"${theme === 'birthday' ? ' selected' : ''}>Birthday: bunting and confetti</option>
+      </select>
+      <p class="auth-error hidden" data-role="error"></p>
+      <div class="modal-actions modal-actions-split">
+        <button type="button" class="btn-ghost" data-act="cancel">Cancel</button>
+        <button type="button" class="btn-primary btn-small" data-act="save">Save</button>
+      </div>`);
+    const nameEl = circlesBody.querySelector('#occ-name');
+    const dateEl = circlesBody.querySelector('#occ-date');
+    const themeEl = circlesBody.querySelector('#occ-theme');
+    const fillRow = circlesBody.querySelector('#occ-fill-row');
+    const fillEl = circlesBody.querySelector('#occ-fill');
+    const errEl = circlesBody.querySelector('[data-role="error"]');
+    const saveBtn = circlesBody.querySelector('[data-act="save"]');
+    const syncFill = () => fillRow.classList.toggle('hidden', !dateEl.value);
+    dateEl.addEventListener('input', syncFill);
+    dateEl.addEventListener('change', syncFill);
+    syncFill();
+    const back = () => renderOccasion(circleId, occ.id);
+    circlesBody.querySelector('[data-act="back"]').addEventListener('click', back);
+    circlesBody.querySelector('[data-act="cancel"]').addEventListener('click', back);
+    saveBtn.addEventListener('click', async () => {
+      const name = nameEl.value.trim();
+      if (!name) { errEl.textContent = 'The occasion needs a name.'; errEl.classList.remove('hidden'); return; }
+      saveBtn.disabled = true;
+      try {
+        const data = await api('circles', {
+          body: {
+            action: 'editOccasion', circleId, occasionId: occ.id, name,
+            date: dateEl.value || null, theme: themeEl.value,
+            fillListDates: !!dateEl.value && fillEl.checked
+          }
+        });
+        showToast('Occasion saved', data.filled
+          ? `${data.filled} list${data.filled === 1 ? '' : 's'} now use${data.filled === 1 ? 's' : ''} this date.` : '');
+        await fetchOverview(circleId);
+        renderOccasion(circleId, occ.id, true);
+      } catch (err) {
+        errEl.textContent = friendlyError(err);
+        errEl.classList.remove('hidden');
+        saveBtn.disabled = false;
+      }
+    });
+    setTimeout(() => nameEl.focus(), 50);
+  }
+
   async function renderOccasion(circleId, occasionId, fresh) {
     setActiveTab('occasions');
     let ov = state.overview;
@@ -648,7 +712,10 @@ window.FinderyCircles = (function () {
       .filter(Boolean).join(' · ');
 
     setBody(`
-      <button type="button" class="back-link" data-act="back">‹ Occasions</button>
+      <div class="occasion-topbar">
+        <button type="button" class="back-link" data-act="back">‹ Occasions</button>
+        ${occ.isMine ? '<button type="button" class="occasion-edit-btn" data-act="edit-occ">\u270F\uFE0F Edit occasion</button>' : ''}
+      </div>
       <div class="occasion-hero">
         <p class="occasion-hero-circle">${esc(ov.circle.name)} circle</p>
         <p class="occasion-hero-name">${esc(occ.name)}</p>
@@ -683,6 +750,8 @@ window.FinderyCircles = (function () {
       openAppChat(b.dataset.chat, b.dataset.name, { circleId, occasionId })));
     circlesBody.querySelector('[data-act="shopping"]').addEventListener('click', () =>
       renderShopping({ circleId, occasionId, occasionName: occ.name }));
+    const editOccBtn = circlesBody.querySelector('[data-act="edit-occ"]');
+    if (editOccBtn) editOccBtn.addEventListener('click', () => renderEditOccasion(circleId, occ));
     const hideSwitch = circlesBody.querySelector('[data-act="hide-claimed"]');
     if (hideSwitch) hideSwitch.addEventListener('click', async () => {
       const next = hideSwitch.getAttribute('aria-checked') !== 'true';
