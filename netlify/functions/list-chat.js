@@ -156,7 +156,7 @@ exports.handler = async (event) => {
         displayNameFor(db, list.ownerId),
         Promise.all((list.itemIds || []).map(async (id) => {
           const s = await db.collection('users').doc(list.ownerId).collection('items').doc(id).get();
-          return s.exists ? { id, name: s.data().name || 'Item' } : null;
+          return s.exists && s.data().priority !== 'low' ? { id, name: s.data().name || 'Item' } : null;
         }))
       ]);
       const messages = msgs.docs.map(d => publicMessage(d.data(), d.id, viewer)).sort((a, b) => a.sentAtMs - b.sentAtMs);

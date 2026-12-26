@@ -53,6 +53,26 @@
     </div>
   </div>
 </div>
+<!-- Claiming (Drop 17): optional name for guests, and keep-it-private for everyone. -->
+<div id="claim-sheet" class="modal-overlay hidden">
+  <div class="modal-card claim-card">
+    <h3>I&rsquo;ll get this</h3>
+    <p class="claim-item-name" id="claim-item-name"></p>
+    <div id="claim-guest" class="hidden">
+      <label class="field-label" for="claim-name">Your name <span class="field-optional">(optional)</span></label>
+      <input type="text" id="claim-name" class="field-input" placeholder="Grandma" maxlength="30" autocomplete="given-name">
+    </div>
+    <label class="claim-private-row">
+      <input type="checkbox" id="claim-private">
+      <span><strong>Keep my name private</strong>
+        <small id="claim-private-help">The other givers see &ldquo;Someone is getting this.&rdquo;</small></span>
+    </label>
+    <div class="modal-actions modal-actions-split">
+      <button type="button" class="btn-ghost" id="claim-cancel">Cancel</button>
+      <button type="button" class="btn-primary btn-small" id="claim-confirm">I&rsquo;ll get this</button>
+    </div>
+  </div>
+</div>
 <div id="share-toast" class="share-toast hidden" role="status"></div>
 
 <!-- Questions and givers-only chat for one item -->

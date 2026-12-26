@@ -65,8 +65,12 @@ exports.handler = async (event) => {
 
     // How many items on each other person's list are already claimed.
     await Promise.all(lists.map(async (l) => {
-      const ids = l.itemIds;
+      const allIds = l.itemIds;
       delete l.itemIds;
+      // "Just watching" items aren't shown to givers, so don't count them.
+      const docs = await Promise.all(allIds.map(id => db.collection('users').doc(l.ownerId).collection('items').doc(id).get()));
+      const ids = allIds.filter((id, i) => docs[i].exists && docs[i].data().priority !== 'low');
+      l.itemCount = ids.length;
       if (l.isMine) return;
       const claims = await db.collection('sharedListClaims').doc(l.id).collection('claims').get();
       l.claimedCount = claims.docs.filter(c => c.data().claimed && ids.includes(c.id)).length;
@@ -102,6 +106,7 @@ exports.handler = async (event) => {
         createdByName: o.createdByName || null,
         createdBy: o.createdBy || null,
         isMine: o.createdBy === uid,
+        hideClaimed: !!o.hideClaimed,
         santa
       });
     }

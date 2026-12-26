@@ -155,7 +155,9 @@ async function init() {
     // The owner only ever gets back gifts that are already revealed.
     claimState = claimsData.success ? normalizeClaims(claimsData.claims || {}) : {};
     ownerRevealed = !!claimsData.revealed;
+    hideClaimed = !!(claimsData.success && claimsData.hideClaimed);
     render(listData.listName, listData.eventDate, listData.items);
+    applyHiding();
     applyTheme(listData.theme);
   } catch (err) {
     console.error('Error loading shared list:', err);
@@ -414,6 +416,12 @@ function buildShareCard(item) {
   name.className = 'share-card-name';
   name.textContent = item.name;
   body.appendChild(name);
+  if (item.priority === 'high') {
+    const want = document.createElement('span');
+    want.className = 'want-tag';
+    want.textContent = '\u{1F534} Really wants this';
+    body.appendChild(want);
+  }
 
   const meta = document.createElement('div');
   meta.className = 'share-card-meta';
@@ -516,7 +524,7 @@ function normalizeClaims(raw) {
   Object.keys(raw).forEach(id => {
     const c = raw[id];
     if (c === true) out[id] = { by: null, mine: false, legacy: true, given: false };
-    else if (c && typeof c === 'object') out[id] = { by: c.by || null, mine: !!c.mine, legacy: !!c.legacy, given: !!c.given };
+    else if (c && typeof c === 'object') out[id] = { by: c.by || null, mine: !!c.mine, legacy: !!c.legacy, given: !!c.given, private: !!c.private };
   });
   return out;
 }
@@ -537,7 +545,7 @@ function updateClaimBtn(btn, claim) {
     return;
   }
   if (claim.mine) {
-    btn.textContent = '\u2713 You\u2019re getting this \u00b7 Undo';
+    btn.textContent = claim.private ? '\u2713 You\u2019re getting this (private) \u00b7 Undo' : '\u2713 You\u2019re getting this \u00b7 Undo';
     btn.classList.add('claimed', 'claimed-mine');
   } else if (claim.legacy) {
     btn.textContent = '\u2713 Claimed';
@@ -580,8 +588,12 @@ async function toggleClaim(itemId, btn) {
   if (current && ((!current.mine && !current.legacy) || current.given)) return;
 
   let guestName = null;
-  if (wantClaim && !authToken) {
-    guestName = await getGuestName();
+  let isPrivate = false;
+  if (wantClaim) {
+    const choice = await askClaimDetails(itemId);
+    if (!choice) return;
+    guestName = choice.name;
+    isPrivate = choice.private;
   }
 
   btn.disabled = true;
@@ -593,14 +605,17 @@ async function toggleClaim(itemId, btn) {
         shareId,
         itemId,
         claimed: wantClaim,
+        private: isPrivate,
         ...(authToken ? {} : { guestId: getGuestId(), guestName })
       })
     });
     const data = await response.json();
     if (data.success) {
-      claimState[itemId] = data.claimed ? { by: data.by || null, mine: true, legacy: false, given: false } : undefined;
+      claimState[itemId] = data.claimed ? { by: data.by || null, mine: true, legacy: false, given: false, private: !!data.private } : undefined;
       if (!data.claimed) delete claimState[itemId];
-      if (data.claimed) showShareToast('Got it. The rest of the family will see you\u2019ve got this one.');
+      if (data.claimed) showShareToast(data.private
+        ? 'Got it. The others will see someone has this one, not who.'
+        : 'Got it. The rest of the family will see you\u2019ve got this one.');
     } else if (data.reason === 'already_claimed') {
       claimState[itemId] = { by: data.by || null, mine: false, legacy: false };
       showShareToast(`${data.by || 'Someone'} already claimed this one.`);
@@ -614,7 +629,65 @@ async function toggleClaim(itemId, btn) {
     showShareToast('That didn\u2019t save. Check your connection and try again.');
   } finally {
     updateClaimBtn(btn, claimState[itemId]);
+    applyHiding();
   }
+}
+
+// ===== Claim sheet (Drop 17) =====
+const PRIVATE_KEY = 'findery-claim-private';
+function askClaimDetails(itemId) {
+  const sheet = document.getElementById('claim-sheet');
+  const card = document.querySelector(`[data-item-card="${CSS.escape(itemId)}"] .share-card-name`);
+  document.getElementById('claim-item-name').textContent = card ? card.textContent : '';
+  const guestBox = document.getElementById('claim-guest');
+  const nameInput = document.getElementById('claim-name');
+  const priv = document.getElementById('claim-private');
+  guestBox.classList.toggle('hidden', !!authToken);
+  nameInput.value = storageGet(GUEST_NAME_KEY) || '';
+  priv.checked = storageGet(PRIVATE_KEY) === '1';
+  document.getElementById('claim-private-help').textContent =
+    `The other givers see \u201cSomeone is getting this.\u201d ${ownerFirstName || 'They'} still sees your name once gifts are revealed.`;
+  sheet.classList.remove('hidden');
+  return new Promise((resolve) => {
+    const done = (value) => {
+      sheet.classList.add('hidden');
+      document.getElementById('claim-confirm').onclick = null;
+      document.getElementById('claim-cancel').onclick = null;
+      sheet.onclick = null;
+      resolve(value);
+    };
+    document.getElementById('claim-confirm').onclick = () => {
+      const name = nameInput.value.replace(/\s+/g, ' ').trim().slice(0, 30);
+      if (!authToken) storageSet(GUEST_NAME_KEY, name);
+      storageSet(PRIVATE_KEY, priv.checked ? '1' : '0');
+      done({ name: authToken ? null : name, private: priv.checked });
+    };
+    document.getElementById('claim-cancel').onclick = () => done(null);
+    sheet.onclick = (e) => { if (e.target === sheet) done(null); };
+  });
+}
+
+// ===== Hide items already claimed (occasion setting, Drop 17) =====
+let hideClaimed = false;
+function applyHiding() {
+  if (isOwner) return;
+  let hidden = 0;
+  document.querySelectorAll('[data-item-card]').forEach(card => {
+    const c = claimState[card.dataset.itemCard];
+    const hide = hideClaimed && c && !c.mine && !c.given;
+    card.classList.toggle('hidden', !!hide);
+    if (hide) hidden++;
+  });
+  let note = document.getElementById('hidden-claims-note');
+  if (!hidden) { if (note) note.remove(); return; }
+  if (!note) {
+    note = document.createElement('p');
+    note.id = 'hidden-claims-note';
+    note.className = 'hidden-claims-note';
+    const grid = document.getElementById('share-grid');
+    grid.parentNode.insertBefore(note, grid);
+  }
+  note.textContent = `\u{1F648} ${hidden} item${hidden === 1 ? ' is' : 's are'} already taken and hidden while everyone shops.`;
 }
 
 init();

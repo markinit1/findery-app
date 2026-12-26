@@ -29,8 +29,11 @@ exports.handler = async (event) => {
       )
     );
 
+    // Priority (Drop 17): "Just watching" (low) items stay private to the owner;
+    // "Want it now" (high) items come first.
+    const RANK = { high: 0, medium: 1 };
     const items = itemDocs
-      .filter(doc => doc.exists)
+      .filter(doc => doc.exists && doc.data().priority !== 'low')
       .map(doc => {
         const data = doc.data();
         return {
@@ -41,9 +44,13 @@ exports.handler = async (event) => {
           url: data.url || null,
           store: data.store || null,
           size: typeof data.size === 'string' && data.size ? data.size : null,
-          color: typeof data.color === 'string' && data.color ? data.color : null
+          color: typeof data.color === 'string' && data.color ? data.color : null,
+          priority: data.priority === 'high' ? 'high' : 'medium'
         };
-      });
+      })
+      .map((item, i) => ({ item, i }))
+      .sort((a, b) => (RANK[a.item.priority] - RANK[b.item.priority]) || (a.i - b.i))
+      .map(x => x.item);
 
     // Lets the share page recognize the owner viewing their own list, so it
     // can hide claim buttons. Only a true/false goes back, never the owner's ID.
