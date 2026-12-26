@@ -17,6 +17,7 @@ const { assignmentId, drawPairs, cleanLimit } = require('./_lib/santa');
 //   setName       { name }   (your display name, copied into every circle you're in)
 //   announceLists { listId } (after you add a list to occasions: tells the circle, once per occasion)
 //   santaSettings { circleId, occasionId, enabled, limit }   (occasion starter only)
+//   occasionSettings { circleId, occasionId, hideClaimed }   (occasion starter only)
 //   drawNames     { circleId, occasionId }                    (occasion starter only; also redraws)
 //   startOccasion also accepts santa: { enabled, limit }
 
@@ -157,6 +158,19 @@ exports.handler = async (event) => {
         mine.forEach(doc => batch.update(doc.ref, { [`members.${uid}.name`]: name }));
         await batch.commit();
         return respond(200, { success: true, name });
+      }
+
+      // Drop 17: "Hide claimed items while shopping" (occasion starter only).
+      case 'occasionSettings': {
+        const { ref, error } = await loadCircleForMember(db, body.circleId, uid);
+        if (error) return error;
+        if (typeof body.occasionId !== 'string' || !body.occasionId) return respond(400, { success: false, reason: 'missing_occasion' });
+        const occRef = ref.collection('occasions').doc(body.occasionId);
+        const occSnap = await occRef.get();
+        if (!occSnap.exists) return respond(404, { success: false, reason: 'occasion_not_found' });
+        if (occSnap.data().createdBy !== uid) return respond(403, { success: false, reason: 'starter_only' });
+        await occRef.update({ hideClaimed: !!body.hideClaimed });
+        return respond(200, { success: true, hideClaimed: !!body.hideClaimed });
       }
 
       case 'santaSettings':

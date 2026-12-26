@@ -1886,3 +1886,58 @@ body.bp-open { overflow: hidden; }
 .my-sizes-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin: 4px 0 12px; padding: 12px 14px; text-align: left; font: inherit; cursor: pointer; background: #FBF5EC; border: 1px solid rgba(184, 134, 11, 0.28); border-radius: var(--radius-sm); }
 .my-sizes-row > span:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .my-sizes-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ============ PRIORITY, PRIVATE CLAIMS, SHOPPING LIST (Drop 17) ============ */
+.pdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; flex: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9); }
+.pdot-high { background: #C0392B; }
+.pdot-medium { background: #E0A526; }
+.pdot-low { background: #4E9A5B; }
+.priority-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 4px 0 4px; }
+.priority-opt {
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+  padding: 9px 4px; border-radius: var(--radius-sm); cursor: pointer; font: inherit;
+  font-size: 0.78rem; font-weight: 600; color: var(--walnut);
+  background: #FBF5EC; border: 1.5px solid rgba(139, 90, 52, 0.18);
+}
+.priority-opt.active { background: #fff; border-color: var(--walnut); box-shadow: 0 0 0 1px var(--walnut) inset; }
+.priority-help { margin: 0 0 12px; font-size: 0.76rem; color: #7A6553; }
+.want-tag { display: inline-block; margin: 2px 0 4px; font-size: 0.72rem; font-weight: 700; color: #A02A1F; background: #FBE6E2; border-radius: 999px; padding: 2px 8px; }
+
+.claim-card { width: 100%; max-width: 420px; box-sizing: border-box; }
+.claim-item-name { margin: -4px 0 12px; color: var(--walnut); font-weight: 600; font-size: 0.92rem; }
+.claim-card .field-input { width: 100%; box-sizing: border-box; font-size: 16px; }
+.claim-private-row { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 4px; padding: 12px; background: #FBF5EC; border: 1px solid rgba(184, 134, 11, 0.28); border-radius: var(--radius-sm); cursor: pointer; }
+.claim-private-row input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--walnut); flex: none; }
+.claim-private-row strong { display: block; color: var(--ink); font-size: 0.9rem; }
+.claim-private-row small { display: block; color: #7A6553; font-size: 0.78rem; line-height: 1.35; margin-top: 2px; }
+.hidden-claims-note { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--radius-sm); background: #fff; border: 1px dashed rgba(139, 90, 52, 0.3); color: #7A6553; font-size: 0.85rem; }
+.share-card.hidden { display: none; }
+
+.shop-entry {
+  display: flex; align-items: center; gap: 10px; width: 100%; margin: 8px 0 12px; padding: 12px 14px;
+  text-align: left; font: inherit; font-size: 1.1rem; cursor: pointer;
+  background: #fff; border: 1.5px solid rgba(184, 134, 11, 0.35); border-radius: var(--radius-sm);
+}
+.shop-entry > span:not(.occ-chev) { flex: 1; min-width: 0; font-size: 0.95rem; font-weight: 700; color: var(--walnut); display: flex; flex-direction: column; }
+.shop-entry small { font-weight: 500; font-size: 0.78rem; color: #7A6553; }
+.shop-summary strong { color: #8A2A22; }
+.shop-group { margin: 14px 0; padding: 12px 14px; background: #FBF5EC; border: 1px solid rgba(184, 134, 11, 0.28); border-radius: var(--radius-sm); }
+.shop-group-head { display: flex; justify-content: space-between; align-items: baseline; }
+.shop-group-name { margin: 0; font-weight: 700; font-size: 1rem; color: var(--ink); }
+.shop-group-total { margin: 0; font-family: 'Playfair Display', Georgia, serif; font-weight: 700; color: var(--ink); }
+.shop-group-sub { margin: 2px 0 8px; font-size: 0.78rem; color: #7A6553; line-height: 1.4; }
+.shop-over { color: #A02A1F; font-weight: 700; }
+.shop-under { color: #2F6234; font-weight: 600; }
+.shop-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid rgba(139, 90, 52, 0.12); }
+.shop-check input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: #2F6234; }
+.shop-item-main { flex: 1; min-width: 0; }
+.shop-item-name { margin: 0; font-weight: 600; color: var(--ink); font-size: 0.92rem; }
+.shop-item-name a { color: inherit; }
+.shop-item-done .shop-item-name { text-decoration: line-through; color: #9A8573; }
+.shop-item-meta { margin: 2px 0 0; font-size: 0.78rem; color: #7A6553; }
+.shop-item-tags { margin: 4px 0 0; display: flex; gap: 5px; flex-wrap: wrap; }
+.shop-tag { font-size: 0.7rem; padding: 1px 7px; border-radius: 999px; background: #EFE4D2; color: #6B5442; }
+.shop-tag-ok { background: #E3EEDF; color: #2F6234; }
+.shop-remove { font-size: 0.78rem; color: #9A8573 !important; white-space: nowrap; }
+.shop-see-list { display: inline-block; margin-top: 6px; font-size: 0.82rem; text-decoration: none; }
+.occasion-setting { margin-top: 8px; }

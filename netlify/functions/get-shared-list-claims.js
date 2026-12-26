@@ -31,6 +31,19 @@ exports.handler = async (event) => {
     // everyone else until the Reveal, so the pairing stays secret.
     const santaUid = revealed ? null : await santaForListOwner(db, listDoc.data());
 
+    // Occasion setting (Drop 17): hide items someone has claimed from the other
+    // givers while people are still shopping (until the day after the occasion).
+    let hideClaimed = false;
+    if (!isOwner) {
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+      for (const ref of (listDoc.data().occasionRefs || [])) {
+        const [c, o] = String(ref).split('/');
+        if (!c || !o) continue;
+        const occ = await db.collection('circles').doc(c).collection('occasions').doc(o).get();
+        if (occ.exists && occ.data().hideClaimed && !(occ.data().date && occ.data().date < today)) { hideClaimed = true; break; }
+      }
+    }
+
     const snapshot = await db.collection('sharedListClaims').doc(shareId).collection('claims').get();
     const claims = {};
     snapshot.forEach(doc => {
@@ -39,16 +52,20 @@ exports.handler = async (event) => {
       if (isOwner && !revealed && !c.given) return;
       const isSanta = !!santaUid && c.claimerUid === santaUid;
       const isViewer = !!viewerUid && c.claimerUid === viewerUid;
+      // Private claims: other givers see "Someone"; the recipient sees the
+      // name once it's revealed (given, or after Reveal).
+      const hideName = !!c.private && !isViewer && !(isOwner && (revealed || c.given));
       claims[doc.id] = {
         given: !!c.given,
-        by: (isSanta && !isViewer && !c.given) ? 'Secret Santa' : (c.claimerName || null),
+        private: !!c.private,
+        by: hideName ? null : (isSanta && !isViewer && !c.given) ? 'Secret Santa' : (c.claimerName || null),
         mine: !!((viewerUid && c.claimerUid === viewerUid) || (guestId && c.guestId && c.guestId === guestId)),
         // Old claims (before names) can be undone by anyone, as before.
         legacy: !c.claimerUid && !c.guestId
       };
     });
 
-    return respond(200, { success: true, claims, ...(isOwner ? { hidden: !revealed, revealed } : {}) });
+    return respond(200, { success: true, claims, hideClaimed, ...(isOwner ? { hidden: !revealed, revealed } : {}) });
   } catch (err) {
     console.error('get-shared-list-claims error:', err);
     return respond(500, { success: false, reason: 'server_error' });

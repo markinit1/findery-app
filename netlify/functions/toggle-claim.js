@@ -18,6 +18,12 @@ const { santaForListOwner } = require('./_lib/santa');
 //   - Claim alerts go to everyone the list is shared with, except the owner
 //     and the person who claimed.
 
+// Your own private copy of each claim (Drop 17), so "My shopping list" can find
+// everything you're getting without scanning every list. Signed-in claimers only.
+function mirrorRef(db, uid, shareId, itemId) {
+  return db.collection('users').doc(uid).collection('claims').doc(`${shareId}__${itemId}`);
+}
+
 function cleanGuestId(value) {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(value) ? value : null;
 }
@@ -68,6 +74,20 @@ exports.handler = async (event) => {
       (guestId && existing.guestId === guestId)
     ));
 
+    // "Bought it" from your shopping list: private to you.
+    if (typeof body.bought === 'boolean') {
+      if (!isClaimed || !isMine) return respond(403, { success: false, reason: 'not_your_claim' });
+      await claimRef.update({ bought: body.bought, boughtAtMs: body.bought ? Date.now() : null });
+      if (viewerUid) await mirrorRef(db, viewerUid, shareId, itemId).set({ shareId, itemId, claimedAtMs: existing.claimedAtMs || Date.now(), bought: body.bought }, { merge: true });
+      return respond(200, { success: true, bought: body.bought });
+    }
+    // Change whether the other givers see your name on this claim.
+    if (typeof body.setPrivate === 'boolean') {
+      if (!isClaimed || !isMine) return respond(403, { success: false, reason: 'not_your_claim' });
+      await claimRef.update({ private: body.setPrivate });
+      return respond(200, { success: true, private: body.setPrivate });
+    }
+
     if (body.given === true) {
       if (!isClaimed || !isMine) return respond(403, { success: false, reason: 'not_your_claim' });
       if (!existing.given) {
@@ -93,11 +113,12 @@ exports.handler = async (event) => {
         return respond(403, { success: false, reason: 'not_your_claim' });
       }
       if (existingSnap.exists) await claimRef.delete();
+      if (viewerUid) await mirrorRef(db, viewerUid, shareId, itemId).delete();
       return respond(200, { success: true, claimed: false });
     }
 
     if (isClaimed && !isMine) {
-      return respond(409, { success: false, reason: 'already_claimed', by: existing.claimerName || null });
+      return respond(409, { success: false, reason: 'already_claimed', by: existing.private ? null : (existing.claimerName || null) });
     }
     if (isMine) {
       return respond(200, { success: true, claimed: true, by: existing.claimerName || null, mine: true });
@@ -111,14 +132,20 @@ exports.handler = async (event) => {
       claimerName = cleanText(body.guestName, 30) || null;
     }
 
+    const isPrivate = body.private === true;
+    const nowMs = Date.now();
     await claimRef.set({
       claimed: true,
       claimedAt: admin.firestore.FieldValue.serverTimestamp(),
+      claimedAtMs: nowMs,
       claimerUid: viewerUid || null,
       guestId: guestId || null,
       claimerName,
+      private: isPrivate,      // other givers see "Someone"; the recipient sees the name at Reveal
+      bought: false,
       via: viewerUid ? 'app' : 'link'
     });
+    if (viewerUid) await mirrorRef(db, viewerUid, shareId, itemId).set({ shareId, itemId, claimedAtMs: nowMs, bought: false });
 
     // Tell the other givers (never the owner, never the claimer).
     try {
@@ -130,7 +157,7 @@ exports.handler = async (event) => {
       const ownerName = (ownerSnap.exists && ownerSnap.data().displayName) || 'their';
       const itemName = (itemSnap.exists && itemSnap.data().name) || 'something';
       const santaUid = viewerUid ? await santaForListOwner(db, list) : null;
-      const who = (santaUid && santaUid === viewerUid) ? `${ownerName === 'their' ? 'Their' : ownerName + '\u2019s'} Secret Santa` : (claimerName || 'Someone');
+      const who = (santaUid && santaUid === viewerUid) ? `${ownerName === 'their' ? 'Their' : ownerName + '\u2019s'} Secret Santa` : (isPrivate ? 'Someone' : (claimerName || 'Someone'));
       const recipients = givers.filter(uid => uid !== viewerUid);
       await sendToUsers(db, recipients, {
         title: `${list.name || 'A list'}: claimed`,
@@ -141,7 +168,7 @@ exports.handler = async (event) => {
       console.error('claim alert failed:', err.message);
     }
 
-    return respond(200, { success: true, claimed: true, by: claimerName, mine: true });
+    return respond(200, { success: true, claimed: true, by: claimerName, mine: true, private: isPrivate });
   } catch (err) {
     console.error('toggle-claim error:', err);
     return respond(500, { success: false, reason: 'server_error' });

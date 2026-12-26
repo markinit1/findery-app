@@ -166,7 +166,10 @@ let isSignupMode = false;
 let currentUser = null;
 let userCategories = [];
 let activeCategory = 'All';
-let sortOrder = 'newest';
+// Priority first by default (Drop 17); remembered per device.
+let sortOrder = (() => { try { return localStorage.getItem('findery-sort') || 'priority'; } catch (e) { return 'priority'; } })();
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
+function priorityOf(item) { return PRIORITY_RANK[item.priority] !== undefined ? item.priority : 'medium'; }
 // "wishlist" = still wanted; "got" = bought yourself or received as a gift.
 let listView = (() => { try { return localStorage.getItem('findery-view') === 'got' ? 'got' : 'wishlist'; } catch (e) { return 'wishlist'; } })();
 let storeFilter = 'All';
@@ -466,6 +469,10 @@ function renderMain() {
     }
 
     switch (sortOrder) {
+      case 'priority': {
+        const d = PRIORITY_RANK[priorityOf(a)] - PRIORITY_RANK[priorityOf(b)];
+        return d || getMillis(b.createdAt) - getMillis(a.createdAt);
+      }
       case 'oldest':
         return getMillis(a.createdAt) - getMillis(b.createdAt);
       case 'price-asc': {
@@ -512,9 +519,31 @@ function renderMain() {
   sorted.forEach(item => itemGrid.appendChild(buildItemCard(item)));
 }
 
+sortSelect.value = sortOrder;
 sortSelect.addEventListener('change', () => {
   sortOrder = sortSelect.value;
+  try { localStorage.setItem('findery-sort', sortOrder); } catch (e) { /* ignore */ }
   renderMain();
+});
+
+// ===== Priority picker (Drop 17) =====
+const priorityPicker = document.getElementById('priority-picker');
+const priorityHelp = document.getElementById('priority-help');
+let formPriority = 'medium';
+function setFormPriority(p) {
+  formPriority = PRIORITY_RANK[p] !== undefined ? p : 'medium';
+  priorityPicker.querySelectorAll('.priority-opt').forEach(b => {
+    const on = b.dataset.priority === formPriority;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  priorityHelp.textContent = formPriority === 'low'
+    ? 'Just for you: kept off your shared lists.'
+    : formPriority === 'high' ? 'Shows first on your shared lists, marked "Really wants this".' : 'Shows on your shared lists.';
+}
+priorityPicker.addEventListener('click', (e) => {
+  const b = e.target.closest('.priority-opt');
+  if (b) setFormPriority(b.dataset.priority);
 });
 
 storeSelect.addEventListener('change', () => {
@@ -577,7 +606,12 @@ function buildItemCard(item) {
 
   const name = document.createElement('p');
   name.className = 'item-card-name';
-  name.textContent = item.name;
+  const pr = priorityOf(item);
+  const dot = document.createElement('span');
+  dot.className = `pdot pdot-${pr}`;
+  dot.title = pr === 'high' ? 'Want it now' : pr === 'low' ? 'Just watching' : 'Would love it';
+  name.appendChild(dot);
+  name.appendChild(document.createTextNode(item.name));
   body.appendChild(name);
 
   const meta = document.createElement('div');
@@ -1241,6 +1275,7 @@ function openItemModal(item) {
     itemPriceInput.value = (item.price !== null && item.price !== undefined) ? item.price : '';
     itemStoreInput.value = item.store || '';
     itemSizeInput.value = item.size || '';
+    setFormPriority(item.priority);
     itemColorInput.value = item.color || '';
     itemUrlInput.value = item.url || '';
     itemImageInput.value = item.imageUrl || '';
@@ -1268,6 +1303,7 @@ function openItemModal(item) {
     itemDeleteBtn.style.display = 'none';
 
     itemForm.reset();
+    setFormPriority('medium');
     showImagePreview(null);
     updatePriceCheckStatus(null);
     priceHistorySection.classList.add('hidden');
@@ -1471,6 +1507,7 @@ itemForm.addEventListener('submit', async (e) => {
     name,
     price: itemPriceInput.value !== '' ? Number(itemPriceInput.value) : null,
     store: itemStoreInput.value.trim(),
+    priority: formPriority,
     size: itemSizeInput.value.trim().slice(0, 40),
     color: itemColorInput.value.trim().slice(0, 40),
     url: itemUrlInput.value.trim(),

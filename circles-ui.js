@@ -655,8 +655,16 @@ window.FinderyCircles = (function () {
         <p class="occasion-hero-date">${esc(subtitle)}</p>
       </div>
       ${santaCardHtml(occ, ov, listsIn, circleId, occasionId)}
+      <button type="button" class="shop-entry" data-act="shopping">\u{1F6CD} <span>My shopping list for ${esc(occ.name)}</span><span class="occ-chev">\u203a</span></button>
       <div class="occasion-lists">${rows}</div>
       <p class="share-date-hint occasion-hint">Tap someone's list to claim gifts, or \u{1F4AC} to plan with the other givers. They never see their own claims or chat.</p>
+      ${occ.isMine ? `<div class="alerts-row occasion-setting">
+          <span class="alerts-row-text">Hide claimed items while shopping
+            <small>Items someone is getting disappear from everyone else\u2019s view until ${occ.date ? 'the day after' : 'you turn this off'}.</small>
+          </span>
+          <button type="button" class="switch" role="switch" aria-label="Hide claimed items while shopping" aria-checked="${occ.hideClaimed ? 'true' : 'false'}" data-act="hide-claimed"></button>
+        </div>`
+        : occ.hideClaimed ? '<p class="share-date-hint occasion-hint">\u{1F648} Items someone is already getting are hidden while everyone shops.</p>' : ''}
       <div class="modal-actions modal-actions-split">
         <button type="button" class="btn-ghost" data-act="close">Close</button>
         <button type="button" class="btn-primary btn-small" data-act="add">${withList.has(me && me.uid) ? 'Add another list' : 'Add my list'}</button>
@@ -673,6 +681,21 @@ window.FinderyCircles = (function () {
     circlesBody.querySelector('[data-act="add"]').addEventListener('click', () => renderAddList(circleId, occ));
     circlesBody.querySelectorAll('[data-chat]').forEach(b => b.addEventListener('click', () =>
       openAppChat(b.dataset.chat, b.dataset.name, { circleId, occasionId })));
+    circlesBody.querySelector('[data-act="shopping"]').addEventListener('click', () =>
+      renderShopping({ circleId, occasionId, occasionName: occ.name }));
+    const hideSwitch = circlesBody.querySelector('[data-act="hide-claimed"]');
+    if (hideSwitch) hideSwitch.addEventListener('click', async () => {
+      const next = hideSwitch.getAttribute('aria-checked') !== 'true';
+      hideSwitch.setAttribute('aria-checked', next ? 'true' : 'false');
+      try {
+        await api('circles', { body: { action: 'occasionSettings', circleId, occasionId, hideClaimed: next } });
+        occ.hideClaimed = next;
+        showToast(next ? 'Claimed items are now hidden' : 'Claimed items are showing again', next ? 'Givers only see what\u2019s still open.' : '');
+      } catch (err) {
+        hideSwitch.setAttribute('aria-checked', next ? 'false' : 'true');
+        showToast("Couldn't change that", friendlyError(err));
+      }
+    });
     wireSantaCard(circleId, occ);
   }
 
@@ -754,10 +777,17 @@ window.FinderyCircles = (function () {
     }
     setBody(`<h3>Occasions</h3>
       <p class="share-result-sub">Christmas, birthdays and more, from all your circles.</p>
+      <button type="button" class="shop-entry shop-entry-main" data-act="shopping">\u{1F6CD} <span>My shopping list<small class="shop-entry-count">Everything you\u2019re getting, in one place</small></span><span class="occ-chev">\u203a</span></button>
       ${body}
       <div class="modal-actions"><button type="button" class="btn-ghost" data-act="close">Close</button></div>`);
     const q = (sel) => circlesBody.querySelector(sel);
     q('[data-act="close"]').addEventListener('click', closeModal);
+    q('[data-act="shopping"]').addEventListener('click', () => renderShopping(null));
+    // Show how many are left to buy once we know.
+    api('shopping').then(data => {
+      const el = circlesBody.querySelector('.shop-entry-count');
+      if (el && data.totals.items) el.textContent = data.totals.toBuy ? `${data.totals.toBuy} to buy \u00b7 ${data.totals.items} item${data.totals.items === 1 ? '' : 's'} claimed` : `All ${data.totals.items} bought \u2713`;
+    }).catch(() => {});
     const toPeople = q('[data-act="to-people"]');
     if (toPeople) toPeople.addEventListener('click', () => renderList());
     const start = q('[data-act="start"]');
@@ -770,6 +800,82 @@ window.FinderyCircles = (function () {
       circlesBody.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => renderStartOccasion(b.dataset.pick)));
     });
     circlesBody.querySelectorAll('[data-occ]').forEach(b => b.addEventListener('click', () => renderOccasion(b.dataset.circle, b.dataset.occ)));
+  }
+
+  // ---------- My shopping list (Drop 17) ----------
+  function money(n) { return typeof n === 'number' ? '$' + n.toFixed(2) : ''; }
+
+  async function renderShopping(scope) {
+    setActiveTab('occasions');
+    showLoading();
+    let data;
+    try {
+      data = await api(scope ? `shopping?circle=${encodeURIComponent(scope.circleId)}&occasion=${encodeURIComponent(scope.occasionId)}` : 'shopping');
+    } catch (err) {
+      showFailure(friendlyError(err), () => renderShopping(scope));
+      return;
+    }
+    const back = scope ? `\u2039 ${esc(scope.occasionName || 'Occasion')}` : '\u2039 Occasions';
+    const t = data.totals;
+    const groups = data.groups.map(g => {
+      const over = typeof g.santaLimit === 'number' && g.total > g.santaLimit;
+      const items = g.items.map(i => {
+        const done = i.bought || i.given;
+        const bits = [money(i.price), i.store, i.size && `Size ${i.size}`, i.color].filter(Boolean).map(esc).join(' \u00b7 ');
+        return `<div class="shop-item${done ? ' shop-item-done' : ''}">
+          <label class="shop-check">
+            <input type="checkbox" data-bought="${esc(g.shareId)}|${esc(i.itemId)}" ${done ? 'checked' : ''} ${i.given ? 'disabled' : ''} aria-label="Bought ${esc(i.name)}">
+          </label>
+          <div class="shop-item-main">
+            <p class="shop-item-name">${i.url ? `<a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${esc(i.name)}</a>` : esc(i.name)}</p>
+            ${bits ? `<p class="shop-item-meta">${bits}</p>` : ''}
+            <p class="shop-item-tags">${i.given ? '<span class="shop-tag">\u{1F381} Given</span>' : i.bought ? '<span class="shop-tag shop-tag-ok">\u2713 Bought</span>' : ''}${i.private ? '<span class="shop-tag">\u{1F512} Private</span>' : ''}</p>
+          </div>
+          ${i.given ? '' : `<button type="button" class="link-btn shop-remove" data-remove="${esc(g.shareId)}|${esc(i.itemId)}" data-name="${esc(i.name)}">Remove</button>`}
+        </div>`;
+      }).join('');
+      return `<section class="shop-group">
+        <div class="shop-group-head">
+          <p class="shop-group-name">${esc(g.ownerName)}</p>
+          <p class="shop-group-total">${money(g.total)}</p>
+        </div>
+        <p class="shop-group-sub">${esc(g.listName)}${g.occasions.length && !scope ? ' \u00b7 ' + g.occasions.map(o => esc(o.name)).join(', ') : ''}
+          ${typeof g.santaLimit === 'number' ? `<br><span class="${over ? 'shop-over' : 'shop-under'}">\u{1F385} Secret Santa limit ${money(g.santaLimit)}${over ? ' \u00b7 you\u2019re over' : ''}</span>` : ''}</p>
+        ${items}
+        <a class="link-btn shop-see-list" href="${g.occasions[0] ? listHref(g.shareId, g.occasions[0].circleId, g.occasions[0].occasionId) : `share.html?id=${encodeURIComponent(g.shareId)}`}">See ${esc(g.ownerName.split(' ')[0])}\u2019s list \u203a</a>
+      </section>`;
+    }).join('');
+    setBody(`<button type="button" class="back-link" data-act="back">${back}</button>
+      <h3>\u{1F6CD} My shopping list</h3>
+      ${t.items ? `<p class="share-result-sub shop-summary"><strong>${t.toBuy}</strong> to buy \u00b7 ${t.bought} bought \u00b7 ${money(t.total)} total</p>
+        <p class="share-date-hint" style="margin-top:0">Checking \u201cbought\u201d is just for you. Nobody else sees it.</p>${groups}`
+        : `<p class="circles-empty">Nothing here yet. When you tap \u201cI\u2019ll get this\u201d on someone\u2019s list, it shows up here so you can keep track while you shop.</p>`}
+      <div class="modal-actions"><button type="button" class="btn-ghost" data-act="close">Close</button></div>`);
+    circlesBody.querySelector('[data-act="back"]').addEventListener('click', () => scope ? renderOccasion(scope.circleId, scope.occasionId) : renderOccasionsTab());
+    circlesBody.querySelector('[data-act="close"]').addEventListener('click', closeModal);
+    circlesBody.querySelectorAll('[data-bought]').forEach(box => box.addEventListener('change', async () => {
+      const [shareId, itemId] = box.dataset.bought.split('|');
+      const row = box.closest('.shop-item');
+      row.classList.toggle('shop-item-done', box.checked);
+      try {
+        await api('toggle-claim', { body: { shareId, itemId, bought: box.checked } });
+        renderShopping(scope);
+      } catch (err) {
+        box.checked = !box.checked;
+        row.classList.toggle('shop-item-done', box.checked);
+        showToast("Couldn't save that", 'Check your connection and try again.');
+      }
+    }));
+    circlesBody.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm(`Take ${b.dataset.name} off your list? It opens up again for someone else to get.`)) return;
+      const [shareId, itemId] = b.dataset.remove.split('|');
+      try {
+        await api('toggle-claim', { body: { shareId, itemId, claimed: false } });
+        renderShopping(scope);
+      } catch (err) {
+        showToast("Couldn't remove that", 'Check your connection and try again.');
+      }
+    }));
   }
 
   // ---------- Reminder card on My Finds ----------
