@@ -1941,3 +1941,9 @@ body.bp-open { overflow: hidden; }
 .shop-remove { font-size: 0.78rem; color: #9A8573 !important; white-space: nowrap; }
 .shop-see-list { display: inline-block; margin-top: 6px; font-size: 0.82rem; text-decoration: none; }
 .occasion-setting { margin-top: 8px; }
+
+/* Edit occasion */
+.occasion-topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.occasion-topbar .back-link { margin-bottom: 0; }
+.occasion-edit-btn { background: none; border: 1px solid var(--brass); color: var(--brass); border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.occasion-topbar { margin-bottom: 10px; }

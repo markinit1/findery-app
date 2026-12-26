@@ -18,6 +18,8 @@ const { assignmentId, drawPairs, cleanLimit } = require('./_lib/santa');
 //   announceLists { listId } (after you add a list to occasions: tells the circle, once per occasion)
 //   santaSettings { circleId, occasionId, enabled, limit }   (occasion starter only)
 //   occasionSettings { circleId, occasionId, hideClaimed }   (occasion starter only)
+//   editOccasion  { circleId, occasionId, name, date, theme, fillListDates }  (occasion starter only)
+//                 fillListDates: also give the date to lists in this occasion that have none -> { filled }
 //   drawNames     { circleId, occasionId }                    (occasion starter only; also redraws)
 //   startOccasion also accepts santa: { enabled, limit }
 
@@ -171,6 +173,32 @@ exports.handler = async (event) => {
         if (occSnap.data().createdBy !== uid) return respond(403, { success: false, reason: 'starter_only' });
         await occRef.update({ hideClaimed: !!body.hideClaimed });
         return respond(200, { success: true, hideClaimed: !!body.hideClaimed });
+      }
+
+      case 'editOccasion': {
+        const { ref, error } = await loadCircleForMember(db, body.circleId, uid);
+        if (error) return error;
+        if (typeof body.occasionId !== 'string' || !body.occasionId) return respond(400, { success: false, reason: 'missing_occasion' });
+        const occRef = ref.collection('occasions').doc(body.occasionId);
+        const occSnap = await occRef.get();
+        if (!occSnap.exists) return respond(404, { success: false, reason: 'occasion_not_found' });
+        if (occSnap.data().createdBy !== uid) return respond(403, { success: false, reason: 'starter_only' });
+        const name = cleanText(body.name, 50);
+        if (!name) return respond(400, { success: false, reason: 'missing_name' });
+        const date = cleanDate(body.date);
+        await occRef.update({ name, date, theme: cleanTheme(body.theme) });
+
+        let filled = 0;
+        if (date && body.fillListDates) {
+          const occKey = `${ref.id}/${occRef.id}`;
+          const lists = await db.collection('sharedLists').where('occasionRefs', 'array-contains', occKey).get();
+          for (const l of lists.docs) {
+            if (l.data().eventDate) continue;
+            await l.ref.update({ eventDate: date });
+            filled++;
+          }
+        }
+        return respond(200, { success: true, name, date, filled });
       }
 
       case 'santaSettings':
